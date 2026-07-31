@@ -1,6 +1,6 @@
 <label>Type</label>
 <select class="form-control" name="type">
-  {games}
+  {{games}}
 </select>
 <br>
 <label>Host</label>

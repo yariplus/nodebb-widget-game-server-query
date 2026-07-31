@@ -1,42 +1,21 @@
 // nodebb-widget-game-server-query
 // index.js
 
-const { promises: fs } = require('fs')
-const path = require('path')
 const { fork } = require('child_process')
-
 const benchpress = require.main.require('benchpressjs')
 const db = require.main.require('./src/database')
 const widgetAdmin = require.main.require('./src/widgets/admin')
+const { games: gameList } = require('gamedig')
 
-let app, interval, child, games
+let app, interval, child, games = ''
 
-exports.load = async nodebb => {
-  // Get app for rendering.
-  app = nodebb.app
+exports.load = (data) => new Promise(async (accept, reject) => {
+  app = data.app
 
-  // Find the gamedig path and read its game db.
-  const filename = path.normalize(path.join(path.dirname(require.resolve('gamedig')), '..' , 'games.txt'))
-  const file = await fs.readFile(filename, 'utf8')
-
-  // Parse the file into games html for the widget admin panel.
-  // TODO: Could be a template.
-  games = file.split('\n').reduce((games, line) => {
-    const comment = line.indexOf('#')
-    if (comment !== -1) line = line.substr(0, comment)
-
-    line = line.trim()
-    if (!line) return games
-
-    line = line.split('|')
-    if (!line.length > 1) return games
-
-    const protocol = line[2]
-    const name = line[1]
-    const id = line[0].split(',')[0]
-
-    return `${games}<option value="${id}">${name} (${protocol})</option>`
-  }, '')
+  for (const [id, data] of Object.entries(gameList)) {
+    let game = `<option value="${id}">${data.name} (${data.options.protocol})</option>`
+    games = `${games}${game}`
+  }
 
   // Clear any previous query interval.
   if (interval) clearInterval(interval)
@@ -47,9 +26,7 @@ exports.load = async nodebb => {
   // Get status messages from child.
   child.on('message', data => db.setObject('gsq', data))
 
-  // Query all hosts every 15 seconds.
-  // TODO: Configurable timeout per widget.
-  interval = setInterval(async () => {
+  const queryServers = async () => {
     let areas, widgets, servers = [], keys = []
 
     // Get all widgets.
@@ -84,55 +61,87 @@ exports.load = async nodebb => {
     })
 
     if (servers) child.send(servers)
-  }, 15000)
-}
+  }
 
-exports.getWidgets = async widgets => {
-  try {
+  // Query all hosts every 15 seconds.
+  // TODO: Configurable timeout per widget.
+  interval = setInterval(queryServers, 60000)
+  queryServers()
+
+  accept()
+})
+
+exports.getWidgets = (widgets, next) => {
+  app.render('gsqwidgetedit', {games}, (err, content) => {
+    if (err) {
+      console.log(err)
+      return next(null, widgets)
+    }
+
     widgets.push({
       widget: 'gsq',
       name: 'Game Server Query',
       description: 'Queries a game server.',
-      content: await app.renderAsync('gsqwidgetedit', {games}),
+      content
     })
-  } catch (err) {
-    console.log('Error parsing nodebb-widget-game-server-query admin widgets.')
-    console.log(err)
-  } finally {
-    return widgets
-  }
+
+    next(null, widgets)
+  })
 }
 
-exports.renderWidget = async widget => {
+exports.renderWidget = (widget) => new Promise(async (accept, reject) => {
   let { type, host, port, port_query, template } = widget.data
-  let feild, state
+  let state, html
 
   if (!type || !host) {
-    console.log('No host or type information for GSQ widget.')
-    return widget
-  }
+    // No host configured for this widget instance, treat it as offline.
+    state = { name: 'Offline', data: 'No host information configured for this widget.' }
+  } else {
+    host = host.replace(/[.:]/g, '')
 
-  // The widget field is the stringified last query result.
-  field = `${type}${host.replace(/[.:]/g, '')}${port||''}${port_query||''}`
-  state = await db.getObjectField('gsq', field)
+    const field = `${type}${host}${port||''}${port_query||''}`
+
+    // Each field is the stringified last query result.
+    state = await db.getObjectField('gsq', field)
+
+    if (!state) {
+      // TODO
+      widget.html = ''
+      console.log(`No status for field: "${field}"`)
+      return accept(widget)
+    }
+
+    // Parse the query state string and restringify in pretty print.
+    try {
+      state = JSON.parse(state)
+    } catch (error) {
+      state = {
+        name: 'Error',
+        data: '<pre>' + JSON.stringify(state, null, 4) + '</pre>'
+      }
+    }
+  }
 
   if (!state) {
-    // TODO
-    console.log(`No status for GSQ field: "${field}"`)
-    return widget
+    state = {
+      name: 'Error',
+      data: 'No data'
+    }
   }
 
-  // Parse the query state string and restringify in pretty print.
-  state = JSON.parse(state)
   state.data = '<pre>' + JSON.stringify(state, null, 4) + '</pre>'
-
-  // Use the user template or the default template.
-  if (template) {
-    widget.html = await benchpress.compileRender(template, state)
-  } else {
-    widget.html = await app.renderAsync('gsqwidget', state)
+  if (state.name == 'Error' || state.name == 'Offline') {
+    state.error = true
   }
 
-  return widget
-}
+  if (template) {
+    html = await benchpress.compileRender(template, state)
+  } else {
+    html = await app.renderAsync('gsqwidget', state)
+  }
+
+  widget.html = html
+
+  accept(widget)
+})
 
