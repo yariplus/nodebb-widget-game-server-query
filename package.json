@@ -1,6 +1,6 @@
 {
   "name": "nodebb-widget-game-server-query",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Game server query widget.",
   "main": "index.js",
   "repository": {
@@ -16,13 +16,13 @@
   ],
   "license": "(CC0-1.0 OR MIT)",
   "dependencies": {
-    "gamedig": "^3.0.7"
+    "gamedig": "^5.3.2"
   },
   "author": {
     "name": "Timothy Fike",
     "email": "tafike@gmail.com"
   },
   "nbbpm": {
-    "compatibility": "^1.0.0"
+    "compatibility": "^4.14.0"
   }
 }
