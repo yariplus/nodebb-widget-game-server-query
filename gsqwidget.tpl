@@ -1,3 +1,7 @@
+{{{ if error }}}
+Server offline
+{{{ else }}}
 Name: {name}<br>
-Address: {query.host}<br>
-Players: {players.length}/{maxplayers}
+Address: {connect}<br>
+Players: {numplayers}/{maxplayers}
+{{{ end }}}

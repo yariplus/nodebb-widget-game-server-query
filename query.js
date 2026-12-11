@@ -22,7 +22,7 @@ process.on('message', async (servers) => {
 
   // Reduce results to a db object.
   results = results.reduce((results, result) => {
-    const packVersion = result.name.replace(/\u00A7/g, '').replace(/(�[\d|A-Z|a-z])|Stonebound|\n/g, "");
+    const packVersion = String(result.name || '').replace(/\u00A7/g, '').replace(/(�[\d|A-Z|a-z])|Stonebound|\n/g, "");
 
     result.name = packVersion 
     results[result.key] = JSON.stringify(result)
