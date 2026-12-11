@@ -9,32 +9,20 @@ const { games: gameList } = require('gamedig')
 
 let app, interval, child, games = ''
 
-exports.load = (data) => new Promise(async (accept, reject) => {
-  app = data.app
+let lastQuery = 0
 
-  for (const [id, data] of Object.entries(gameList)) {
-    let game = `<option value="${id}">${data.name} (${data.options.protocol})</option>`
-    games = `${games}${game}`
-  }
+const queryServers = async () => {
+  lastQuery = Date.now()
 
-  // Clear any previous query interval.
-  if (interval) clearInterval(interval)
-
-  // Start child process.
-  if (!child) child = fork(`${__dirname}/query.js`)
-
-  // Get status messages from child.
-  child.on('message', data => db.setObject('gsq', data))
-
-  const queryServers = async () => {
-    let areas, widgets, servers = [], keys = []
+  try {
+    let servers = [], keys = []
 
     // Get all widgets.
-    areas = await widgetAdmin.getAreas()
+    let areas = await widgetAdmin.getAreas()
     areas = areas.filter(area => area.name !== 'Draft Zone')
 
     // Filter to gsq widgets.
-    widgets = areas.reduce((widgets, area) => widgets.concat(
+    const widgets = areas.reduce((widgets, area) => widgets.concat(
       area.data.filter(widget => widget.widget === 'gsq')
         .filter(widget => widget.data.type && widget.data.host)
         .map(widget => {
@@ -60,16 +48,39 @@ exports.load = (data) => new Promise(async (accept, reject) => {
       }
     })
 
-    if (servers) child.send(servers)
+    if (servers.length && child && child.connected) child.send(servers)
+  } catch (err) {
+    console.error('[game-server-query] Could not query servers', err)
+  }
+}
+
+exports.load = async (data) => {
+  app = data.app
+
+  games = ''
+  for (const [id, data] of Object.entries(gameList)) {
+    let game = `<option value="${id}">${data.name} (${data.options.protocol})</option>`
+    games = `${games}${game}`
   }
 
-  // Query all hosts every 15 seconds.
+  // Clear any previous query interval.
+  if (interval) clearInterval(interval)
+
+  // Start child process.
+  if (!child) {
+    child = fork(`${__dirname}/query.js`)
+
+    // Get status messages from child.
+    child.on('message', data => {
+      if (Object.keys(data).length) db.setObject('gsq', data)
+    })
+  }
+
+  // Query all hosts every 60 seconds.
   // TODO: Configurable timeout per widget.
   interval = setInterval(queryServers, 60000)
   queryServers()
-
-  accept()
-})
+}
 
 exports.getWidgets = (widgets, next) => {
   app.render('gsqwidgetedit', {games}, (err, content) => {
@@ -89,13 +100,13 @@ exports.getWidgets = (widgets, next) => {
   })
 }
 
-exports.renderWidget = (widget) => new Promise(async (accept, reject) => {
+exports.renderWidget = async (widget) => {
   let { type, host, port, port_query, template } = widget.data
-  let state, html
+  let state
 
   if (!type || !host) {
     // No host configured for this widget instance, treat it as offline.
-    state = { name: 'Offline', data: 'No host information configured for this widget.' }
+    state = { name: 'Offline', message: 'No host information configured for this widget.' }
   } else {
     host = host.replace(/[.:]/g, '')
 
@@ -105,43 +116,32 @@ exports.renderWidget = (widget) => new Promise(async (accept, reject) => {
     state = await db.getObjectField('gsq', field)
 
     if (!state) {
-      // TODO
-      widget.html = ''
-      console.log(`No status for field: "${field}"`)
-      return accept(widget)
-    }
+      // A new widget has no result yet. Ask for a query now instead of
+      // waiting for the next interval, at most once every five seconds.
+      if (Date.now() - lastQuery > 5000) queryServers()
 
-    // Parse the query state string and restringify in pretty print.
-    try {
-      state = JSON.parse(state)
-    } catch (error) {
-      state = {
-        name: 'Error',
-        data: '<pre>' + JSON.stringify(state, null, 4) + '</pre>'
+      state = { name: 'Offline', message: 'Waiting for the first query.' }
+    } else {
+      try {
+        state = JSON.parse(state)
+      } catch (error) {
+        state = { name: 'Error', message: 'Could not read the last query result.' }
       }
     }
   }
 
-  if (!state) {
-    state = {
-      name: 'Error',
-      data: 'No data'
-    }
-  }
-
-  state.data = '<pre>' + JSON.stringify(state, null, 4) + '</pre>'
   if (state.name == 'Error' || state.name == 'Offline') {
     state.error = true
   }
 
+  // The whole result as JSON text. Print it with {data}, which escapes it.
+  state.data = JSON.stringify(state, null, 4)
+
   if (template) {
-    html = await benchpress.compileRender(template, state)
+    widget.html = await benchpress.compileRender(template, state)
   } else {
-    html = await app.renderAsync('gsqwidget', state)
+    widget.html = await app.renderAsync('gsqwidget', state)
   }
 
-  widget.html = html
-
-  accept(widget)
-})
-
+  return widget
+}
