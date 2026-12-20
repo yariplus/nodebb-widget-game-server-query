@@ -14,6 +14,8 @@ Requires NodeBB 4.14 or later.
 
 One NodeBB process queries the servers once a minute, and the widget shows the latest result. A server that could not be reached, or whose last result is more than five minutes old, shows as "Server offline".
 
+Each query runs in its own short-lived Node.js process, up to four at a time. A game server's reply is read there, not in NodeBB, so a server that sends far too much data or never finishes can't slow down or crash the forum: the query process is stopped if it uses more than 128 MB of memory or runs for more than 30 seconds, and the widget shows the server as offline. Query processes don't follow HTTP redirects, so a game server can't send the forum's request to some other address.
+
 ## Templates
 
 Leave the template empty to get the default:
@@ -47,7 +49,7 @@ To list players:
 
 To see everything a server returns, use `<pre>{data}</pre>`.
 
-Values come straight from the game server, so print them with single braces, which escape HTML.
+Values come straight from the game server, so print them with single braces, which escape HTML. Don't put them inside an attribute such as `href` or `src` either: escaping doesn't stop a server from sending a `javascript:` link.
 
 Stored results are kept under 64 KB. If a server sends more than that, the `raw` data is dropped first, then players and bots from the end of their lists, and `truncated` is set. Names and error messages are cut off at 512 characters.
 

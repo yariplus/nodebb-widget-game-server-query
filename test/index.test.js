@@ -5,7 +5,9 @@ const assert = require('node:assert/strict')
 const fs = require('fs')
 const path = require('path')
 const benchpress = require('benchpressjs')
-const { GameDig } = require('gamedig')
+const { games } = require('gamedig')
+const query = require('../lib/query')
+const { queryOptions, shapeResult, shapeError } = require('../lib/servers')
 
 // Fake versions of the NodeBB modules the plugin loads with require.main.require.
 const config = { runJobs: false }
@@ -32,9 +34,17 @@ const stubs = {
 const mainRequire = require.main.require.bind(require.main)
 require.main.require = id => (id in stubs ? stubs[id] : mainRequire(id))
 
-GameDig.query = async (options) => {
+// Queries run in a worker thread with the real GameDig; test/query.test.js
+// covers that. Here they run in this thread and answer with `answer`.
+query.queryServer = async (server) => {
+  const game = games[server.type]
+  const options = queryOptions(server, game)
   queries.push(options)
-  return answer(options)
+  try {
+    return { result: JSON.stringify(shapeResult(server, await answer(options), game, Date.now())) }
+  } catch (err) {
+    return { result: JSON.stringify(shapeError(err, Date.now())), failure: err.message }
+  }
 }
 
 // NodeBB registers a tx helper that looks keys up in _i18n.
@@ -155,7 +165,7 @@ test('the game list is sorted by name and escaped', async () => {
 
 test('every translation key used has an English string', () => {
   const strings = require('../languages/en-GB/game-server-query.json')
-  const sources = ['index.js', 'lib/servers.js', 'gsqwidget.tpl', 'gsqwidgetedit.tpl']
+  const sources = ['index.js', 'lib/servers.js', 'lib/query.js', 'gsqwidget.tpl', 'gsqwidgetedit.tpl']
     .map(file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8'))
     .join('\n')
   const keys = [...sources.matchAll(/game-server-query:([\w-]+)/g)].map(match => match[1])

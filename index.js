@@ -7,17 +7,11 @@ const winston = require.main.require('winston')
 const benchpress = require.main.require('benchpressjs')
 const db = require.main.require('./src/database')
 const widgetAdmin = require.main.require('./src/widgets/admin')
-const { GameDig, games: gameList } = require('gamedig')
+const { games: gameList } = require('gamedig')
 
-const {
-  INTERVAL,
-  getServer,
-  getServers,
-  queryOptions,
-  shapeResult,
-  shapeError,
-  readState,
-} = require('./lib/servers')
+const { INTERVAL, getServer, getServers, readState } = require('./lib/servers')
+// Used through the module, so the tests can replace queryServer.
+const query = require('./lib/query')
 
 // Results are stored as fields of this hash, keyed by the server settings.
 const HASH = 'gsq'
@@ -29,17 +23,20 @@ let interval
 let games = []
 let lastQuery = 0
 let running = false
+const warned = new Set()
 
+// Queries a server in a worker thread (see lib/query.js) and returns the JSON
+// to store.
 const queryServer = async (server) => {
-  const game = gameList[server.type]
+  const { result, failure, warning } = await query.queryServer(server)
 
-  try {
-    const state = await GameDig.query(queryOptions(server, game))
-    return shapeResult(server, state, game, Date.now())
-  } catch (err) {
-    winston.verbose(`[game-server-query] ${server.type} ${server.host}: ${err && err.message}`)
-    return shapeError(err, Date.now())
+  if (failure) winston.verbose(`[game-server-query] ${server.type} ${server.host}: ${failure}`)
+  if (warning && !warned.has(warning)) {
+    warned.add(warning)
+    winston.warn(`[game-server-query] ${warning}`)
   }
+
+  return result
 }
 
 // Queries every server that a widget uses, saves the results, and removes
@@ -53,9 +50,9 @@ const queryServers = async () => {
     const servers = getServers(await widgetAdmin.getAreas())
     const results = {}
 
-    await Promise.all(servers.map(async (server) => {
-      results[server.key] = JSON.stringify(await queryServer(server))
-    }))
+    await query.eachLimit(servers, query.CONCURRENCY, async (server) => {
+      results[server.key] = await queryServer(server)
+    })
 
     if (servers.length) await db.setObject(HASH, results)
 
