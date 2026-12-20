@@ -1,137 +1,128 @@
-// nodebb-widget-game-server-query
-// index.js
+'use strict'
 
-const { fork } = require('child_process')
+// nodebb-widget-game-server-query
+
+const nconf = require.main.require('nconf')
+const winston = require.main.require('winston')
 const benchpress = require.main.require('benchpressjs')
 const db = require.main.require('./src/database')
 const widgetAdmin = require.main.require('./src/widgets/admin')
-const { games: gameList } = require('gamedig')
+const { GameDig, games: gameList } = require('gamedig')
 
-let app, interval, child, games = ''
+const {
+  INTERVAL,
+  getServer,
+  getServers,
+  queryOptions,
+  shapeResult,
+  shapeError,
+  readState,
+} = require('./lib/servers')
 
+// Every result is a field of this hash, keyed by the server's settings.
+const HASH = 'gsq'
+
+const plugin = module.exports
+
+let app
+let interval
+let games = ''
 let lastQuery = 0
+let running = false
 
+const queryServer = async (server) => {
+  const game = gameList[server.type]
+
+  try {
+    const state = await GameDig.query(queryOptions(server, game))
+    return shapeResult(server, state, game, Date.now())
+  } catch (err) {
+    winston.verbose(`[game-server-query] ${server.type} ${server.host}: ${err && err.message}`)
+    return shapeError(err, Date.now())
+  }
+}
+
+// Query every server used by a widget, store the results, and drop results of
+// servers no widget uses any more.
 const queryServers = async () => {
+  if (running) return
+  running = true
   lastQuery = Date.now()
 
   try {
-    let servers = [], keys = []
+    const servers = getServers(await widgetAdmin.getAreas())
+    const results = {}
 
-    // Get all widgets.
-    let areas = await widgetAdmin.getAreas()
-    areas = areas.filter(area => area.name !== 'Draft Zone')
+    await Promise.all(servers.map(async (server) => {
+      results[server.key] = JSON.stringify(await queryServer(server))
+    }))
 
-    // Filter to gsq widgets.
-    const widgets = areas.reduce((widgets, area) => widgets.concat(
-      area.data.filter(widget => widget.widget === 'gsq')
-        .filter(widget => widget.data.type && widget.data.host)
-        .map(widget => {
-          const { type, host, port, port_query } = widget.data
+    if (servers.length) await db.setObject(HASH, results)
 
-          let server = { type, host }
-
-          // Optional port inputs.
-          if (port) server.port = port
-          if (port_query) server.port_query = port_query
-
-          server.key = `${type}${host.replace(/[.:]/g, '')}${port||''}${port_query||''}`
-
-          return server
-        })
-    ), [])
-
-    // Ignore widgets with the same server settings.
-    widgets.forEach(widget => {
-      if (keys.indexOf(widget.key) === -1) {
-        keys = keys.concat(widget.key)
-        servers = servers.concat(widget)
-      }
-    })
-
-    if (servers.length && child && child.connected) child.send(servers)
+    const keys = await db.getObjectKeys(HASH)
+    const unused = keys.filter(key => !Object.prototype.hasOwnProperty.call(results, key))
+    if (unused.length) await db.deleteObjectFields(HASH, unused)
   } catch (err) {
-    console.error('[game-server-query] Could not query servers', err)
+    winston.error(`[game-server-query] Could not query servers: ${err.stack || err}`)
+  } finally {
+    running = false
   }
 }
 
-exports.load = async (data) => {
+plugin.load = async (data) => {
   app = data.app
 
   games = ''
-  for (const [id, data] of Object.entries(gameList)) {
-    let game = `<option value="${id}">${data.name} (${data.options.protocol})</option>`
-    games = `${games}${game}`
+  for (const [id, game] of Object.entries(gameList)) {
+    games += `<option value="${id}">${game.name} (${game.options.protocol})</option>`
   }
 
-  // Clear any previous query interval.
   if (interval) clearInterval(interval)
+  interval = null
 
-  // Start child process.
-  if (!child) {
-    child = fork(`${__dirname}/query.js`)
-
-    // Get status messages from child.
-    child.on('message', data => {
-      if (Object.keys(data).length) db.setObject('gsq', data)
-    })
+  // Only one NodeBB process queries; the others read the stored results.
+  if (nconf.get('runJobs')) {
+    interval = setInterval(queryServers, INTERVAL)
+    queryServers()
   }
-
-  // Query all hosts every 60 seconds.
-  // TODO: Configurable timeout per widget.
-  interval = setInterval(queryServers, 60000)
-  queryServers()
 }
 
-exports.getWidgets = (widgets, next) => {
-  app.render('gsqwidgetedit', {games}, (err, content) => {
-    if (err) {
-      console.log(err)
-      return next(null, widgets)
-    }
+plugin.getWidgets = async (widgets) => {
+  try {
+    const content = await app.renderAsync('gsqwidgetedit', { games })
 
     widgets.push({
       widget: 'gsq',
       name: 'Game Server Query',
       description: 'Queries a game server.',
-      content
+      content,
     })
-
-    next(null, widgets)
-  })
-}
-
-exports.renderWidget = async (widget) => {
-  let { type, host, port, port_query, template } = widget.data
-  let state
-
-  if (!type || !host) {
-    // No host configured for this widget instance, treat it as offline.
-    state = { name: 'Offline', message: 'No host information configured for this widget.' }
-  } else {
-    host = host.replace(/[.:]/g, '')
-
-    const field = `${type}${host}${port||''}${port_query||''}`
-
-    // Each field is the stringified last query result.
-    state = await db.getObjectField('gsq', field)
-
-    if (!state) {
-      // A new widget has no result yet. Ask for a query now instead of
-      // waiting for the next interval, at most once every five seconds.
-      if (Date.now() - lastQuery > 5000) queryServers()
-
-      state = { name: 'Offline', message: 'Waiting for the first query.' }
-    } else {
-      try {
-        state = JSON.parse(state)
-      } catch (error) {
-        state = { name: 'Error', message: 'Could not read the last query result.' }
-      }
-    }
+  } catch (err) {
+    winston.error(`[game-server-query] Could not render the widget form: ${err.stack || err}`)
   }
 
-  if (state.name == 'Error' || state.name == 'Offline') {
-    state.error = true
+  return widgets
+}
+
+plugin.renderWidget = async (widget) => {
+  const { template } = widget.data
+  const server = getServer(widget.data)
+  let state
+
+  if (!server) {
+    state = { error: true, message: 'No host information configured for this widget.' }
+  } else {
+    const stored = await db.getObjectField(HASH, server.key)
+
+    if (stored) {
+      state = readState(stored, Date.now())
+    } else {
+      // A new widget has no result yet. Ask for a query now instead of
+      // waiting for the next interval, at most once every five seconds.
+      if (nconf.get('runJobs') && Date.now() - lastQuery > 5000) queryServers()
+
+      state = { error: true, waiting: true, message: 'Waiting for the first query.' }
+    }
   }
 
   // The whole result as JSON text. Print it with {data}, which escapes it.
@@ -145,3 +136,6 @@ exports.renderWidget = async (widget) => {
 
   return widget
 }
+
+// For tests.
+plugin._queryServers = queryServers

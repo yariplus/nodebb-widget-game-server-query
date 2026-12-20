@@ -9,8 +9,10 @@ Requires NodeBB 4.14 or later.
 1. Install and activate the plugin, then rebuild and restart NodeBB.
 2. Go to Admin → Extend → Widgets and drag "Game Server Query" into a widget area.
 3. Pick the game type and enter the host. Port and query port are only needed when the server does not use the game's defaults.
+   - **Port** is the port players connect to. GameDig also tries the game's usual query port next to it.
+   - **Query Port** is the port to query, when the server answers queries on a port of its own. Only that port is queried. For TeamSpeak 3 it is the ServerQuery port.
 
-Servers are queried from the forum once a minute, and the widget shows the last result. A server that could not be reached shows as "Server offline".
+Servers are queried from the forum once a minute, by one NodeBB process, and the widget shows the last result. A server that could not be reached, or whose last result is more than five minutes old, shows as "Server offline".
 
 ## Templates
 
@@ -34,6 +36,8 @@ A custom template is parsed with [benchpressjs](https://github.com/benchpressjs/
 | `{version}` | Server version, when the game reports one |
 | `players` | List of players, each with a `name` |
 | `error` | True when the server is offline or the query failed |
+| `message` | Why, when `error` is true |
+| `queriedAt` | When the result was fetched, in milliseconds since 1970 |
 
 To list players:
 
