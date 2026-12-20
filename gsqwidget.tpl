@@ -1,7 +1,7 @@
 {{{ if error }}}
-Server offline
+{{tx("game-server-query:offline")}}
 {{{ else }}}
-Name: {name}<br>
-Address: {connect}<br>
-Players: {numplayers}/{maxplayers}
+{{tx("game-server-query:name")}}: {name}<br>
+{{tx("game-server-query:address")}}: {connect}<br>
+{{tx("game-server-query:players")}}: {numplayers}/{maxplayers}
 {{{ end }}}

@@ -49,6 +49,10 @@ To see everything a server returns, use `<pre>{data}</pre>`.
 
 Values come from the game server, so print them with single braces, which escape HTML.
 
+## Translations
+
+The default template and the widget form use the strings in `languages/en-GB/game-server-query.json`. To translate them, add the same file under another language folder, for example `languages/de/game-server-query.json`, then rebuild NodeBB. In a custom template, `{{tx(message)}}` shows the translated reason a server is offline.
+
 ## Development
 
 ```
