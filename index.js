@@ -19,7 +19,7 @@ const {
   readState,
 } = require('./lib/servers')
 
-// Every result is a field of this hash, keyed by the server's settings.
+// Results are stored as fields of this hash, keyed by the server settings.
 const HASH = 'gsq'
 
 const plugin = module.exports
@@ -42,8 +42,8 @@ const queryServer = async (server) => {
   }
 }
 
-// Query every server used by a widget, store the results, and drop results of
-// servers no widget uses any more.
+// Queries every server that a widget uses, saves the results, and removes
+// results for servers that no widget uses anymore.
 const queryServers = async () => {
   if (running) return
   running = true
@@ -72,7 +72,7 @@ const queryServers = async () => {
 plugin.load = async (data) => {
   app = data.app
 
-  // Rendered with Benchpress, which escapes the names.
+  // Benchpress escapes these names when it renders the form.
   games = Object.entries(gameList)
     .map(([id, game]) => ({ id, name: game.name, protocol: game.options.protocol }))
     .sort((a, b) => a.name.localeCompare(b.name, 'en'))
@@ -80,7 +80,7 @@ plugin.load = async (data) => {
   if (interval) clearInterval(interval)
   interval = null
 
-  // Only one NodeBB process queries; the others read the stored results.
+  // Only one NodeBB process runs the queries. The others just read the results.
   if (nconf.get('runJobs')) {
     interval = setInterval(queryServers, INTERVAL)
     queryServers()
@@ -119,19 +119,19 @@ plugin.renderWidget = async (widget) => {
     if (stored) {
       state = readState(stored, Date.now())
     } else {
-      // A new widget has no result yet. Ask for a query now instead of
-      // waiting for the next interval, at most once every five seconds.
+      // New widgets don't have a result yet, so start a query now rather than
+      // waiting for the next interval (at most once every five seconds).
       if (nconf.get('runJobs') && Date.now() - lastQuery > 5000) queryServers()
 
       state = { error: true, waiting: true, message: '[[game-server-query:waiting]]' }
     }
   }
 
-  // The whole result as JSON text. Print it with {data}, which escapes it.
+  // The full result as JSON, for templates that print {data} (which escapes it).
   state.data = JSON.stringify(state, null, 4)
 
   if (template) {
-    // _i18n lets custom templates use {{tx(message)}}, as NodeBB templates do.
+    // Pass _i18n so custom templates can use {{tx(message)}} like NodeBB's own.
     const _i18n = widget.res && widget.res.locals && widget.res.locals._i18n
     widget.html = await benchpress.compileRender(template, { ...state, _i18n })
   } else {
@@ -141,5 +141,5 @@ plugin.renderWidget = async (widget) => {
   return widget
 }
 
-// For tests.
+// Exposed for the tests.
 plugin._queryServers = queryServers

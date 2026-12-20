@@ -7,7 +7,7 @@ const path = require('path')
 const benchpress = require('benchpressjs')
 const { GameDig } = require('gamedig')
 
-// Stand-ins for the NodeBB modules the plugin loads with require.main.require.
+// Fake versions of the NodeBB modules the plugin loads with require.main.require.
 const config = { runJobs: false }
 const hash = {}
 let areas = []
@@ -27,8 +27,8 @@ const stubs = {
   './src/widgets/admin': { async getAreas () { return areas } },
 }
 
-// require.main is this file when the test runs on its own, so keep its own
-// requires working.
+// When this file is run on its own it is require.main, so its own requires
+// still need to work.
 const mainRequire = require.main.require.bind(require.main)
 require.main.require = id => (id in stubs ? stubs[id] : mainRequire(id))
 
