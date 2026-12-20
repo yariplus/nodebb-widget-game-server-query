@@ -1,0 +1,125 @@
+'use strict'
+
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+
+const servers = require('../lib/servers')
+
+const terraria = { name: 'Terraria', options: { port: 7777, port_query_offset: 101, protocol: 'terraria' } }
+const teamspeak = { name: 'TeamSpeak 3', options: { port: 9987, protocol: 'teamspeak3' } }
+
+test('getServer needs a type and a host', () => {
+  assert.equal(servers.getServer({ type: 'minecraft' }), null)
+  assert.equal(servers.getServer({ host: 'example.com' }), null)
+  assert.equal(servers.getServer({ type: ' ', host: ' ' }), null)
+  assert.equal(servers.getServer(), null)
+})
+
+test('getServer trims settings and adds a key', () => {
+  const server = servers.getServer({ type: 'minecraft', host: ' example.com ', port: 25565 })
+  assert.deepEqual(
+    { ...server, key: undefined },
+    { type: 'minecraft', host: 'example.com', port: '25565', port_query: '', key: undefined }
+  )
+  assert.match(server.key, /^[0-9a-f]{40}$/)
+})
+
+test('keys do not collide when settings concatenate the same way', () => {
+  const key = data => servers.getServer({ type: 'minecraft', ...data }).key
+
+  assert.notEqual(key({ host: '10.0.0.1', port: '25565' }), key({ host: '10.0.0.12', port: '5565' }))
+  assert.notEqual(key({ host: 'a.b.com' }), key({ host: 'ab.com' }))
+  assert.notEqual(key({ host: 'h', port: '25565' }), key({ host: 'h', port_query: '25565' }))
+})
+
+test('keys ignore host case and number vs string ports', () => {
+  const a = servers.getServer({ type: 'minecraft', host: 'Example.COM', port: 25565 })
+  const b = servers.getServer({ type: 'minecraft', host: 'example.com', port: '25565' })
+  assert.equal(a.key, b.key)
+})
+
+test('getServers skips drafts, other widgets and duplicates', () => {
+  const widget = (data, name = 'gsq') => ({ widget: name, data })
+  const areas = [
+    { location: 'sidebar', data: [widget({ type: 'minecraft', host: 'a' }), widget({ type: 'minecraft', host: 'a' })] },
+    { location: 'footer', data: [widget({ type: 'minecraft', host: 'b' }), widget({ html: 'x' }, 'html'), widget({ type: 'minecraft' })] },
+    { location: 'drafts', data: [widget({ type: 'minecraft', host: 'c' })] },
+    { location: 'header' },
+  ]
+
+  assert.deepEqual(servers.getServers(areas).map(s => s.host), ['a', 'b'])
+})
+
+test('queryOptions sends the port as a number', () => {
+  const server = servers.getServer({ type: 'terrariatshock', host: 'h', port: '7777' })
+  assert.deepEqual(servers.queryOptions(server, terraria), { type: 'terrariatshock', host: 'h', port: 7777 })
+})
+
+test('queryOptions queries only the query port when one is set', () => {
+  const server = servers.getServer({ type: 'terrariatshock', host: 'h', port: '7777', port_query: '7900' })
+  assert.deepEqual(servers.queryOptions(server, terraria), { type: 'terrariatshock', host: 'h', port: 7900, givenPortOnly: true })
+})
+
+test('queryOptions uses teamspeakQueryPort for TeamSpeak 3', () => {
+  const server = servers.getServer({ type: 'teamspeak3', host: 'h', port: '9987', port_query: '10022' })
+  assert.deepEqual(servers.queryOptions(server, teamspeak), { type: 'teamspeak3', host: 'h', port: 9987, teamspeakQueryPort: 10022 })
+})
+
+test('queryOptions drops ports that are not valid', () => {
+  const server = servers.getServer({ type: 'terrariatshock', host: 'h', port: 'abc', port_query: '70000' })
+  assert.deepEqual(servers.queryOptions(server, terraria), { type: 'terrariatshock', host: 'h' })
+})
+
+test('cleanName joins lines with a space and keeps the rest', () => {
+  assert.equal(servers.cleanName('Line one\nLine two'), 'Line one Line two')
+  assert.equal(servers.cleanName(' Stonebound \r\n  Pack '), 'Stonebound Pack')
+  assert.equal(servers.cleanName(undefined), '')
+})
+
+test('shapeResult adds queriedAt and cleans the name', () => {
+  const server = servers.getServer({ type: 'terrariatshock', host: 'h' })
+  const result = servers.shapeResult(server, { name: 'A\nB', numplayers: 1, connect: 'h:7777' }, terraria, 123)
+  assert.deepEqual(result, { name: 'A B', numplayers: 1, connect: 'h:7777', queriedAt: 123 })
+})
+
+test('shapeResult shows the game port to connect to', () => {
+  const withPort = servers.getServer({ type: 'terrariatshock', host: 'h', port: '7000', port_query: '7900' })
+  assert.equal(servers.shapeResult(withPort, { connect: 'h:7900' }, terraria, 1).connect, 'h:7000')
+
+  const queryOnly = servers.getServer({ type: 'terrariatshock', host: 'h', port_query: '7900' })
+  assert.equal(servers.shapeResult(queryOnly, { connect: 'h:7900' }, terraria, 1).connect, 'h:7777')
+
+  const ts = servers.getServer({ type: 'teamspeak3', host: 'h', port_query: '10022' })
+  assert.equal(servers.shapeResult(ts, { connect: 'h:9987' }, teamspeak, 1).connect, 'h:9987')
+})
+
+test('shapeError keeps the message', () => {
+  assert.deepEqual(servers.shapeError(new Error('Failed all 2 attempts'), 5), { error: true, message: 'Failed all 2 attempts', queriedAt: 5 })
+  assert.deepEqual(servers.shapeError('boom', 5), { error: true, message: 'boom', queriedAt: 5 })
+})
+
+test('readState reports fresh results as online, whatever the name', () => {
+  const state = servers.readState(JSON.stringify({ name: 'Error', queriedAt: 1000 }), 2000)
+  assert.equal(state.error, false)
+  assert.equal(state.name, 'Error')
+})
+
+test('readState reports stored failures as offline', () => {
+  const state = servers.readState(JSON.stringify({ error: true, message: 'x', queriedAt: 1000 }), 2000)
+  assert.equal(state.error, true)
+  assert.equal(state.message, 'x')
+})
+
+test('readState reports old or undated results as stale', () => {
+  const old = servers.readState(JSON.stringify({ name: 'A', queriedAt: 0 }), servers.STALE_AFTER + 1)
+  assert.equal(old.error, true)
+  assert.equal(old.stale, true)
+
+  const undated = servers.readState(JSON.stringify({ name: 'A' }), 1)
+  assert.equal(undated.stale, true)
+})
+
+test('readState handles unreadable results', () => {
+  assert.equal(servers.readState('{', 1).error, true)
+  assert.equal(servers.readState('null', 1).error, true)
+})

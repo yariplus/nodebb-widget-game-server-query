@@ -1,0 +1,138 @@
+'use strict'
+
+const { test, beforeEach } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('fs')
+const path = require('path')
+const benchpress = require('benchpressjs')
+const { GameDig } = require('gamedig')
+
+// Stand-ins for the NodeBB modules the plugin loads with require.main.require.
+const config = { runJobs: false }
+const hash = {}
+let areas = []
+let queries = []
+let answer = async () => ({ name: 'Test\nServer', numplayers: 1, maxplayers: 4, connect: 'h:1', players: [{ name: '<b>Bob</b>' }] })
+
+const stubs = {
+  nconf: { get: key => config[key] },
+  winston: { verbose () {}, error () {} },
+  benchpressjs: benchpress,
+  './src/database': {
+    async setObject (key, data) { Object.assign(hash, data) },
+    async getObjectField (key, field) { return hash[field] },
+    async getObjectKeys () { return Object.keys(hash) },
+    async deleteObjectFields (key, fields) { fields.forEach(field => delete hash[field]) },
+  },
+  './src/widgets/admin': { async getAreas () { return areas } },
+}
+
+// require.main is this file when the test runs on its own, so keep its own
+// requires working.
+const mainRequire = require.main.require.bind(require.main)
+require.main.require = id => (id in stubs ? stubs[id] : mainRequire(id))
+
+GameDig.query = async (options) => {
+  queries.push(options)
+  return answer(options)
+}
+
+const app = {
+  async renderAsync (name, data) {
+    const source = fs.readFileSync(path.join(__dirname, '..', `${name}.tpl`), 'utf8')
+    return benchpress.compileRender(source, data)
+  },
+}
+
+const plugin = require('../index')
+const { getServer } = require('../lib/servers')
+
+const widget = data => ({ widget: 'gsq', data })
+const render = async data => (await plugin.renderWidget(widget(data))).html.replace(/\s+/g, ' ').trim()
+
+beforeEach(async () => {
+  config.runJobs = false
+  Object.keys(hash).forEach(key => delete hash[key])
+  areas = []
+  queries = []
+  await plugin.load({ app })
+})
+
+test('a widget without a host renders as offline', async () => {
+  assert.equal(await render({ type: 'minecraft' }), 'Server offline')
+})
+
+test('a widget with no result yet renders as offline', async () => {
+  assert.equal(await render({ type: 'minecraft', host: 'h' }), 'Server offline')
+})
+
+test('queryServers stores results for every server, once each', async () => {
+  const server = { type: 'terrariatshock', host: 'h', port_query: '7900' }
+  areas = [
+    { location: 'sidebar', data: [widget(server), widget(server)] },
+    { location: 'drafts', data: [widget({ type: 'minecraft', host: 'draft' })] },
+  ]
+
+  await plugin._queryServers()
+
+  assert.deepEqual(queries, [{ type: 'terrariatshock', host: 'h', port: 7900, givenPortOnly: true }])
+  assert.equal(await render(server), 'Name: Test Server<br> Address: h:7777<br> Players: 1/4')
+})
+
+test('failed queries are stored with their message', async () => {
+  const server = { type: 'minecraft', host: 'down' }
+  areas = [{ location: 'sidebar', data: [widget(server)] }]
+  answer = async () => { throw new Error('Failed all 2 attempts') }
+
+  await plugin._queryServers()
+
+  const stored = JSON.parse(hash[getServer(server).key])
+  assert.equal(stored.error, true)
+  assert.equal(stored.message, 'Failed all 2 attempts')
+  assert.equal(await render(server), 'Server offline')
+  assert.match(await render({ ...server, template: '{message}' }), /Failed all 2 attempts/)
+
+  answer = async () => ({ name: 'Test\nServer', numplayers: 1, maxplayers: 4, connect: 'h:1', players: [{ name: '<b>Bob</b>' }] })
+})
+
+test('results of servers no widget uses are removed', async () => {
+  hash.old = '{"name":"Error"}'
+  areas = [{ location: 'sidebar', data: [widget({ type: 'minecraft', host: 'h' })] }]
+
+  await plugin._queryServers()
+
+  assert.deepEqual(Object.keys(hash), [getServer({ type: 'minecraft', host: 'h' }).key])
+})
+
+test('custom templates escape values from the server', async () => {
+  const server = { type: 'minecraft', host: 'h' }
+  areas = [{ location: 'sidebar', data: [widget(server)] }]
+  await plugin._queryServers()
+
+  const html = await render({ ...server, template: '{{{ each players }}}<i>{players.name}</i>{{{ end }}}' })
+  assert.equal(html, '<i>&lt;b&gt;Bob&lt;/b&gt;</i>')
+})
+
+test('only the process that runs jobs queries on load', async () => {
+  areas = [{ location: 'sidebar', data: [widget({ type: 'minecraft', host: 'h' })] }]
+
+  config.runJobs = false
+  await plugin.load({ app })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(queries.length, 0)
+
+  config.runJobs = true
+  await plugin.load({ app })
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(queries.length, 1)
+
+  config.runJobs = false
+  await plugin.load({ app })
+})
+
+test('getWidgets adds the widget with its form', async () => {
+  const widgets = await plugin.getWidgets([])
+  assert.equal(widgets.length, 1)
+  assert.equal(widgets[0].widget, 'gsq')
+  assert.match(widgets[0].content, /<option value="minecraft">/)
+})

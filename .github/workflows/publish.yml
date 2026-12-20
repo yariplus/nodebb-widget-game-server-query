@@ -47,5 +47,11 @@ jobs:
             exit 1
           fi
 
+      - name: Lint and test
+        run: |
+          npm install --no-audit --no-fund
+          npm run lint
+          npm test
+
       - name: Stage on npm
         run: npm stage publish --tag latest
