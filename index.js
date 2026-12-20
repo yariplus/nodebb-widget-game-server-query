@@ -111,6 +111,8 @@ plugin.renderWidget = async (widget) => {
 
   if (!server) {
     state = { error: true, message: '[[game-server-query:no-host]]' }
+  } else if (server.invalid) {
+    state = { error: true, message: '[[game-server-query:invalid-host]]' }
   } else {
     const stored = await db.getObjectField(HASH, server.key)
 

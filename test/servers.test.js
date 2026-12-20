@@ -123,3 +123,49 @@ test('readState handles unreadable results', () => {
   assert.equal(servers.readState('{', 1).error, true)
   assert.equal(servers.readState('null', 1).error, true)
 })
+
+test('isValidHost accepts host names and IP addresses only', () => {
+  for (const host of ['example.com', 'play.example.com', 'localhost', '10.0.0.1', '::1', '2001:db8::1', 'bücher.example']) {
+    assert.equal(servers.isValidHost(host), true, host)
+  }
+  for (const host of ['example.com/path', 'example.com:25565', 'user@example.com', 'a b', 'example.com?x', 'example.com#x', '[::1]', 'a\\b', 'x'.repeat(254)]) {
+    assert.equal(servers.isValidHost(host), false, host)
+  }
+})
+
+test('servers with an invalid host are marked and never queried', () => {
+  const server = servers.getServer({ type: 'eco', host: 'example.com/x' })
+  assert.equal(server.invalid, true)
+
+  const areas = [{ location: 'sidebar', data: [{ widget: 'gsq', data: { type: 'eco', host: 'example.com/x' } }] }]
+  assert.deepEqual(servers.getServers(areas), [])
+})
+
+test('shapeResult cuts huge results down to the size limit', () => {
+  const server = servers.getServer({ type: 'minecraft', host: 'h' })
+  const players = Array.from({ length: 20000 }, (_, i) => ({ name: `player${i}`, raw: { pad: 'x'.repeat(50) } }))
+  const result = servers.shapeResult(server, { name: 'N'.repeat(5000), numplayers: 20000, maxplayers: 30000, players, raw: { big: 'y'.repeat(200000) } }, null, 1)
+
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= servers.MAX_RESULT_SIZE)
+  assert.equal(result.truncated, true)
+  assert.equal(result.raw, undefined)
+  assert.equal(result.name.length, servers.MAX_TEXT)
+  assert.equal(result.numplayers, 20000)
+  assert.ok(result.players.length > 100)
+  assert.equal(result.players[0].name, 'player0')
+  assert.equal(result.players[0].raw, undefined)
+})
+
+test('shapeResult leaves normal results alone', () => {
+  const server = servers.getServer({ type: 'minecraft', host: 'h' })
+  const state = { name: 'Test', numplayers: 1, maxplayers: 4, players: [{ name: 'Bob', raw: {} }], raw: { a: 1 } }
+  const result = servers.shapeResult(server, state, null, 1)
+  assert.equal(result.truncated, undefined)
+  assert.deepEqual(result.raw, { a: 1 })
+  assert.deepEqual(result.players, state.players)
+})
+
+test('shapeError keeps a short message', () => {
+  assert.equal(servers.shapeError(new Error('e'.repeat(5000)), 1).message.length, servers.MAX_TEXT)
+  assert.equal(servers.shapeError('plain', 1).message, 'plain')
+})
