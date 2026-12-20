@@ -48,3 +48,13 @@ To list players:
 To see everything a server returns, use `<pre>{data}</pre>`.
 
 Values come from the game server, so print them with single braces, which escape HTML.
+
+## Development
+
+```
+npm install
+npm run lint
+npm test
+```
+
+Tests use Node's built-in test runner and stub NodeBB and GameDig, so they need no forum or game server. CI runs them on every push and pull request, and the publish workflow runs them before staging a release.
