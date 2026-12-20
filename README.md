@@ -49,6 +49,10 @@ To see everything a server returns, use `<pre>{data}</pre>`.
 
 Values come from the game server, so print them with single braces, which escape HTML.
 
+A stored result is kept under 64 KB. When a server answers with more, the `raw` data is dropped first, then players and bots from the end of their lists, and `truncated` is set. Names and error messages are cut to 512 characters.
+
+The host must be a plain host name or IP address. A host with a port, path or user name in it is not queried.
+
 ## Translations
 
 The default template and the widget form use the strings in `languages/en-GB/game-server-query.json`. To translate them, add the same file under another language folder, for example `languages/de/game-server-query.json`, then rebuild NodeBB. In a custom template, `{{tx(message)}}` shows the translated reason a server is offline.

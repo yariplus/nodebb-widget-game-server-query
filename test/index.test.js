@@ -65,6 +65,10 @@ test('a widget without a host renders as offline', async () => {
   assert.equal(await render({ type: 'minecraft' }), '(game-server-query:offline)')
 })
 
+test('a widget with an invalid host says so', async () => {
+  assert.equal(await render({ type: 'eco', host: 'example.com/x', template: '{message}' }), '[[game-server-query:invalid-host]]')
+})
+
 test('a widget with no result yet renders as offline', async () => {
   assert.equal(await render({ type: 'minecraft', host: 'h' }), '(game-server-query:offline)')
 })

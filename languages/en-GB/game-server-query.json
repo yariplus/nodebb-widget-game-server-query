@@ -4,6 +4,7 @@
 	"address": "Address",
 	"players": "Players",
 	"no-host": "No host information configured for this widget.",
+	"invalid-host": "The host must be a host name or IP address only, without a port, path or user name.",
 	"waiting": "Waiting for the first query.",
 	"unreadable": "Could not read the last query result.",
 	"stale": "The last query result is out of date.",
