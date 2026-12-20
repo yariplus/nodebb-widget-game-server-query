@@ -10,9 +10,9 @@ Requires NodeBB 4.14 or later.
 2. Go to Admin → Extend → Widgets and drag "Game Server Query" into a widget area.
 3. Pick the game type and enter the host. Port and query port are only needed when the server does not use the game's defaults.
    - **Port** is the port players connect to. GameDig also tries the game's usual query port next to it.
-   - **Query Port** is the port to query, when the server answers queries on a port of its own. Only that port is queried. For TeamSpeak 3 it is the ServerQuery port.
+   - **Query Port** is only needed if the server uses a separate port for queries. If it's set, only that port is queried. For TeamSpeak 3, this is the ServerQuery port.
 
-Servers are queried from the forum once a minute, by one NodeBB process, and the widget shows the last result. A server that could not be reached, or whose last result is more than five minutes old, shows as "Server offline".
+One NodeBB process queries the servers once a minute, and the widget shows the latest result. A server that could not be reached, or whose last result is more than five minutes old, shows as "Server offline".
 
 ## Templates
 
@@ -47,11 +47,11 @@ To list players:
 
 To see everything a server returns, use `<pre>{data}</pre>`.
 
-Values come from the game server, so print them with single braces, which escape HTML.
+Values come straight from the game server, so print them with single braces, which escape HTML.
 
-A stored result is kept under 64 KB. When a server answers with more, the `raw` data is dropped first, then players and bots from the end of their lists, and `truncated` is set. Names and error messages are cut to 512 characters.
+Stored results are kept under 64 KB. If a server sends more than that, the `raw` data is dropped first, then players and bots from the end of their lists, and `truncated` is set. Names and error messages are cut off at 512 characters.
 
-The host must be a plain host name or IP address. A host with a port, path or user name in it is not queried.
+The host has to be a plain host name or IP address. If it contains a port, path or user name, the server won't be queried.
 
 ## Translations
 
@@ -65,4 +65,4 @@ npm run lint
 npm test
 ```
 
-Tests use Node's built-in test runner and stub NodeBB and GameDig, so they need no forum or game server. CI runs them on every push and pull request, and the publish workflow runs them before staging a release.
+The tests use Node's built-in test runner and fake NodeBB and GameDig, so you don't need a forum or game server to run them. CI runs them on every push and pull request, and the publish workflow runs them before staging a release.
