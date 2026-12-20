@@ -1,0 +1,23 @@
+{
+	"offline": "Server offline",
+	"name": "Name",
+	"address": "Address",
+	"players": "Players",
+	"no-host": "No host information configured for this widget.",
+	"waiting": "Waiting for the first query.",
+	"unreadable": "Could not read the last query result.",
+	"stale": "The last query result is out of date.",
+	"type": "Type",
+	"host": "Host",
+	"host-placeholder": "play.example.com",
+	"host-help": "Hostname or IP address, without a port.",
+	"port": "Port",
+	"port-help": "The port players connect to. Leave empty for the game's default.",
+	"port-query": "Query Port",
+	"port-query-help": "Only when the server answers queries on a port of its own. Only this port is queried.",
+	"optional": "optional",
+	"template": "Template",
+	"template-help": "Leave empty for the default.",
+	"template-syntax": "Syntax:",
+	"template-data-help": "shows every available variable as JSON."
+}

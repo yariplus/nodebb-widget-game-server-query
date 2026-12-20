@@ -37,6 +37,9 @@ GameDig.query = async (options) => {
   return answer(options)
 }
 
+// NodeBB registers a tx helper that looks keys up in _i18n.
+benchpress.registerHelper('tx', key => `(${key})`)
+
 const app = {
   async renderAsync (name, data) {
     const source = fs.readFileSync(path.join(__dirname, '..', `${name}.tpl`), 'utf8')
@@ -59,11 +62,11 @@ beforeEach(async () => {
 })
 
 test('a widget without a host renders as offline', async () => {
-  assert.equal(await render({ type: 'minecraft' }), 'Server offline')
+  assert.equal(await render({ type: 'minecraft' }), '(game-server-query:offline)')
 })
 
 test('a widget with no result yet renders as offline', async () => {
-  assert.equal(await render({ type: 'minecraft', host: 'h' }), 'Server offline')
+  assert.equal(await render({ type: 'minecraft', host: 'h' }), '(game-server-query:offline)')
 })
 
 test('queryServers stores results for every server, once each', async () => {
@@ -76,7 +79,7 @@ test('queryServers stores results for every server, once each', async () => {
   await plugin._queryServers()
 
   assert.deepEqual(queries, [{ type: 'terrariatshock', host: 'h', port: 7900, givenPortOnly: true }])
-  assert.equal(await render(server), 'Name: Test Server<br> Address: h:7777<br> Players: 1/4')
+  assert.equal(await render(server), '(game-server-query:name): Test Server<br> (game-server-query:address): h:7777<br> (game-server-query:players): 1/4')
 })
 
 test('failed queries are stored with their message', async () => {
@@ -89,7 +92,7 @@ test('failed queries are stored with their message', async () => {
   const stored = JSON.parse(hash[getServer(server).key])
   assert.equal(stored.error, true)
   assert.equal(stored.message, 'Failed all 2 attempts')
-  assert.equal(await render(server), 'Server offline')
+  assert.equal(await render(server), '(game-server-query:offline)')
   assert.match(await render({ ...server, template: '{message}' }), /Failed all 2 attempts/)
 
   answer = async () => ({ name: 'Test\nServer', numplayers: 1, maxplayers: 4, connect: 'h:1', players: [{ name: '<b>Bob</b>' }] })
@@ -135,4 +138,24 @@ test('getWidgets adds the widget with its form', async () => {
   assert.equal(widgets.length, 1)
   assert.equal(widgets[0].widget, 'gsq')
   assert.match(widgets[0].content, /<option value="minecraft">/)
+})
+
+test('the game list is sorted by name and escaped', async () => {
+  const [{ content }] = await plugin.getWidgets([])
+  const names = [...content.matchAll(/<option value="[^"]+">([^<]*) \(/g)].map(match => match[1])
+
+  assert.ok(names.length > 100)
+  assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'en')))
+  assert.ok(names.includes('Hidden &amp; Dangerous 2'))
+})
+
+test('every translation key used has an English string', () => {
+  const strings = require('../languages/en-GB/game-server-query.json')
+  const sources = ['index.js', 'lib/servers.js', 'gsqwidget.tpl', 'gsqwidgetedit.tpl']
+    .map(file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8'))
+    .join('\n')
+  const keys = [...sources.matchAll(/game-server-query:([\w-]+)/g)].map(match => match[1])
+
+  assert.ok(keys.length > 10)
+  assert.deepEqual(keys.filter(key => !strings[key]), [])
 })

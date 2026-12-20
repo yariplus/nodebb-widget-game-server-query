@@ -26,7 +26,7 @@ const plugin = module.exports
 
 let app
 let interval
-let games = ''
+let games = []
 let lastQuery = 0
 let running = false
 
@@ -72,10 +72,10 @@ const queryServers = async () => {
 plugin.load = async (data) => {
   app = data.app
 
-  games = ''
-  for (const [id, game] of Object.entries(gameList)) {
-    games += `<option value="${id}">${game.name} (${game.options.protocol})</option>`
-  }
+  // Rendered with Benchpress, which escapes the names.
+  games = Object.entries(gameList)
+    .map(([id, game]) => ({ id, name: game.name, protocol: game.options.protocol }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en'))
 
   if (interval) clearInterval(interval)
   interval = null
@@ -94,7 +94,7 @@ plugin.getWidgets = async (widgets) => {
     widgets.push({
       widget: 'gsq',
       name: 'Game Server Query',
-      description: 'Queries a game server.',
+      description: 'Shows the status of a game server.',
       content,
     })
   } catch (err) {
@@ -110,7 +110,7 @@ plugin.renderWidget = async (widget) => {
   let state
 
   if (!server) {
-    state = { error: true, message: 'No host information configured for this widget.' }
+    state = { error: true, message: '[[game-server-query:no-host]]' }
   } else {
     const stored = await db.getObjectField(HASH, server.key)
 
@@ -121,7 +121,7 @@ plugin.renderWidget = async (widget) => {
       // waiting for the next interval, at most once every five seconds.
       if (nconf.get('runJobs') && Date.now() - lastQuery > 5000) queryServers()
 
-      state = { error: true, waiting: true, message: 'Waiting for the first query.' }
+      state = { error: true, waiting: true, message: '[[game-server-query:waiting]]' }
     }
   }
 
@@ -129,7 +129,9 @@ plugin.renderWidget = async (widget) => {
   state.data = JSON.stringify(state, null, 4)
 
   if (template) {
-    widget.html = await benchpress.compileRender(template, state)
+    // _i18n lets custom templates use {{tx(message)}}, as NodeBB templates do.
+    const _i18n = widget.res && widget.res.locals && widget.res.locals._i18n
+    widget.html = await benchpress.compileRender(template, { ...state, _i18n })
   } else {
     widget.html = await app.renderAsync('gsqwidget', state)
   }
