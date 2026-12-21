@@ -30,7 +30,7 @@ A custom template is parsed with [benchpressjs](https://github.com/benchpressjs/
 
 | Variable | Value |
 |---|---|
-| `{name}` | Server name |
+| `{name}` | Server name, or "Server offline" when there is no result to take a name from |
 | `{map}` | Current map |
 | `{numplayers}` / `{maxplayers}` | Player counts |
 | `{connect}` | Address and port to connect to |
@@ -38,7 +38,7 @@ A custom template is parsed with [benchpressjs](https://github.com/benchpressjs/
 | `{version}` | Server version, when the game reports one |
 | `players` | List of players, each with a `name` |
 | `error` | True when the server is offline or the query failed |
-| `message` | Why, when `error` is true |
+| `{message}` | Why, when `error` is true, in the visitor's language |
 | `queriedAt` | When the result was fetched, in milliseconds since 1970 |
 
 To list players:
@@ -57,7 +57,7 @@ The host has to be a plain host name or IP address. If it contains a port, path 
 
 ## Translations
 
-The default template and the widget form use the strings in `languages/en-GB/game-server-query.json`. To translate them, add the same file under another language folder, for example `languages/de/game-server-query.json`, then rebuild NodeBB. In a custom template, `{{tx(message)}}` shows the translated reason a server is offline.
+The default template and the widget form use the strings in `languages/en-GB/game-server-query.json`. To translate them, add the same file under another language folder, for example `languages/de/game-server-query.json`, then rebuild NodeBB. In a custom template, `{message}` is already translated.
 
 ## Development
 

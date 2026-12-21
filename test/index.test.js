@@ -76,7 +76,25 @@ test('a widget without a host renders as offline', async () => {
 })
 
 test('a widget with an invalid host says so', async () => {
-  assert.equal(await render({ type: 'eco', host: 'example.com/x', template: '{message}' }), '[[game-server-query:invalid-host]]')
+  assert.equal(await render({ type: 'eco', host: 'example.com/x', template: '{message}' }), 'The host must be a host name or IP address only, without a port, path or user name.')
+})
+
+test('custom templates get a readable name and message when offline', async () => {
+  const template = '{name}|{message}'
+  assert.equal(await render({ type: 'eco', template }), 'Server offline|No host information configured for this widget.')
+  assert.equal(await render({ type: 'eco', host: 'h', template }), 'Server offline|Waiting for the first query.')
+
+  // Uses the visitor's language, and English for strings it doesn't have.
+  const res = { locals: { _i18n: { 'game-server-query': { waiting: 'Warten' } } } }
+  const { html } = await plugin.renderWidget({ ...widget({ type: 'eco', host: 'h', template }), res })
+  assert.equal(html, 'Server offline|Warten')
+})
+
+test('error messages from a query are not translated', async () => {
+  const server = { type: 'minecraft', host: 'down' }
+  const message = 'x [[game-server-query:offline]]'
+  hash[getServer(server).key] = JSON.stringify(shapeError(message, Date.now()))
+  assert.match(await render({ ...server, template: '{message}' }), /^x .*game-server-query:offline/)
 })
 
 test('a widget with no result yet renders as offline', async () => {

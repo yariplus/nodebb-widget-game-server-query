@@ -12,6 +12,7 @@ const { games: gameList } = require('gamedig')
 const { INTERVAL, getServer, getServers, readState } = require('./lib/servers')
 // Used through the module, so the tests can replace queryServer.
 const query = require('./lib/query')
+const english = require('./languages/en-GB/game-server-query.json')
 
 // Results are stored as fields of this hash, keyed by the server settings.
 const HASH = 'gsq'
@@ -64,6 +65,16 @@ const queryServers = async () => {
   } finally {
     running = false
   }
+}
+
+// Translates a message that is one of the plugin's own translation keys, with
+// the strings NodeBB loaded for the visitor. Any other text is returned as is,
+// so an error message from a query is never treated as a translation key.
+const translate = (text, i18n) => {
+  const match = /^\[\[game-server-query:([\w-]+)\]\]$/.exec(text)
+  if (!match) return text
+  const strings = (i18n && i18n['game-server-query']) || {}
+  return strings[match[1]] || english[match[1]] || text
 }
 
 plugin.load = async (data) => {
@@ -124,12 +135,20 @@ plugin.renderWidget = async (widget) => {
     }
   }
 
+  // Pass _i18n so custom templates can use {{tx(message)}} like NodeBB's own.
+  const _i18n = widget.res && widget.res.locals && widget.res.locals._i18n
+
+  // Templates saved with version 1.2.0 print {message} and {name} without tx,
+  // and expect text in both when the server is offline.
+  if (state.error) {
+    state.message = translate(state.message, _i18n)
+    state.name = state.name || translate('[[game-server-query:offline]]', _i18n)
+  }
+
   // The full result as JSON, for templates that print {data} (which escapes it).
   state.data = JSON.stringify(state, null, 4)
 
   if (template) {
-    // Pass _i18n so custom templates can use {{tx(message)}} like NodeBB's own.
-    const _i18n = widget.res && widget.res.locals && widget.res.locals._i18n
     widget.html = await benchpress.compileRender(template, { ...state, _i18n })
   } else {
     widget.html = await app.renderAsync('gsqwidget', state)
