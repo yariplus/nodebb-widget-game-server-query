@@ -12,6 +12,7 @@
 	"too-slow": "The query took too long and was stopped.",
 	"too-large": "The server sent too much data and the query was stopped.",
 	"type": "Type",
+	"unsupported": "no longer supported",
 	"host": "Host",
 	"host-placeholder": "play.example.com",
 	"host-help": "Host name or IP address, without a port.",

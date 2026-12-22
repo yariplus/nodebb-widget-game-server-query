@@ -15,6 +15,13 @@ test('getServer needs a type and a host', () => {
   assert.equal(servers.getServer(), null)
 })
 
+test('findGameId finds current and renamed games', () => {
+  const games = { teamfortress2: { extra: { old_id: 'tf2' } }, minecraft: {} }
+  assert.equal(servers.findGameId(games, 'minecraft'), 'minecraft')
+  assert.equal(servers.findGameId(games, 'tf2'), 'teamfortress2')
+  assert.equal(servers.findGameId(games, 'constructor'), null)
+})
+
 test('getServer trims settings and adds a key', () => {
   const server = servers.getServer({ type: 'minecraft', host: ' example.com ', port: 25565 })
   assert.deepEqual(

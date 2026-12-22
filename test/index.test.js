@@ -172,6 +172,19 @@ test('getWidgets adds the widget with its form', async () => {
   assert.match(widgets[0].content, /<option value="minecraft">/)
 })
 
+test('the form keeps the game types of old widgets', async () => {
+  areas = [
+    { location: 'sidebar', data: [widget({ type: 'tf2', host: 'h' }), widget({ type: 'minecraft', host: 'h' })] },
+    { location: 'drafts', data: [widget({ type: '"gone"', host: 'h' }), { widget: 'html', data: { type: 'other' } }] },
+  ]
+  const [{ content }] = await plugin.getWidgets([])
+
+  assert.match(content, /<option value="tf2">Team Fortress 2 \(valve, tf2\)</)
+  assert.match(content, /<option value="&quot;gone&quot;">&quot;gone&quot; \(\(game-server-query:unsupported\)\)</)
+  assert.equal(content.match(/<option value="minecraft">/g).length, 1)
+  assert.doesNotMatch(content, /value="other"/)
+})
+
 test('the game list is sorted by name and escaped', async () => {
   const [{ content }] = await plugin.getWidgets([])
   const names = [...content.matchAll(/<option value="[^"]+">([^<]*) \(/g)].map(match => match[1])
