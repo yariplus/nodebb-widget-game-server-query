@@ -1,12 +1,14 @@
 'use strict'
 
-// Runs real queries in child processes against fake Eco servers on 127.0.0.1.
-// Eco is queried over plain HTTP, which makes it easy to fake.
+// Runs real queries in child processes against fake servers on 127.0.0.1. Most
+// of them are Eco servers, which are queried over plain HTTP.
 
 const { test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
 const http = require('http')
+const path = require('path')
 const { queryServer, eachLimit } = require('../lib/query')
+const { sourceServer, teamspeak2Server, minecraftServer } = require('./helpers/fake-servers')
 
 const servers = []
 const requests = { other: 0 }
@@ -52,6 +54,25 @@ after(() => servers.forEach(server => server.close()))
 
 const query = (port, options) => queryServer({ type: 'eco', host: '127.0.0.1', port: '', port_query: String(port) }, options)
 
+const queryState = async (type, host, port, portQuery) => {
+  const { result } = await queryServer({ type, host, port: String(port || ''), port_query: String(portQuery || '') })
+  return JSON.parse(result)
+}
+
+// Runs fn while query processes use the records in helpers/fake-dns.js.
+const withFakeDns = async (srvPort, fn) => {
+  const { NODE_OPTIONS } = process.env
+  process.env.NODE_OPTIONS = `--require "${path.join(__dirname, 'helpers/fake-dns.js')}"`
+  process.env.FAKE_SRV_PORT = String(srvPort)
+  try {
+    return await fn()
+  } finally {
+    delete process.env.FAKE_SRV_PORT
+    if (NODE_OPTIONS === undefined) delete process.env.NODE_OPTIONS
+    else process.env.NODE_OPTIONS = NODE_OPTIONS
+  }
+}
+
 test('a query runs in a child process and returns the stored JSON', async () => {
   const { result, failure } = await query(ports.online)
   const state = JSON.parse(result)
@@ -64,8 +85,9 @@ test('a query runs in a child process and returns the stored JSON', async () => 
 })
 
 test('games that GameDig renamed can still be queried by their old id', async () => {
-  const old = await queryServer({ type: 'tf2', host: '127.0.0.1', port: '', port_query: '1' })
-  assert.match(old.failure, /Failed all 1 attempts/)
+  const server = await sourceServer()
+  servers.push(server)
+  assert.equal((await queryState('tf2', '127.0.0.1', server.port)).numplayers, 3)
 
   const unknown = await queryServer({ type: 'nosuchgame', host: '127.0.0.1', port: '', port_query: '1' })
   assert.match(unknown.failure, /Invalid game: nosuchgame/)
@@ -102,6 +124,80 @@ test('an unknown game type fails in the child process', async () => {
 
   assert.equal(JSON.parse(result).error, true)
   assert.ok(failure)
+})
+
+test('a query process that cannot be started does not crash the forum', async () => {
+  const { execPath } = process
+  process.execPath = path.join(__dirname, 'no-such-node')
+  let answer
+  try {
+    answer = await query(ports.online)
+  } finally {
+    process.execPath = execPath
+  }
+
+  assert.equal(JSON.parse(answer.result).message, '[[game-server-query:query-failed]]')
+  assert.match(answer.warning, /Could not start a query: .*ENOENT/)
+  // Any later error event would be thrown here, and fail the test.
+  await new Promise(resolve => setTimeout(resolve, 100))
+})
+
+test('one lost packet does not make a server offline', async () => {
+  const server = await sourceServer({ drop: 1 })
+  servers.push(server)
+  const state = await queryState('teamfortress2', '127.0.0.1', '', server.port)
+  assert.equal(state.error, undefined)
+  assert.equal(state.numplayers, 3)
+})
+
+test('the port a server reports is the one to connect to', async () => {
+  const same = await sourceServer()
+  const separate = await sourceServer({ gamePort: 30000 })
+  servers.push(same, separate)
+
+  assert.equal((await queryState('teamfortress2', '127.0.0.1', '', same.port)).connect, `127.0.0.1:${same.port}`)
+  assert.equal((await queryState('conanexiles', '127.0.0.1', '', separate.port)).connect, '127.0.0.1:30000')
+  assert.equal((await queryState('conanexiles', '127.0.0.1', 7000, separate.port)).connect, '127.0.0.1:7000')
+})
+
+test('TeamSpeak 2 is queried on its query port', async () => {
+  const server = await teamspeak2Server()
+  servers.push(server)
+  const state = await queryState('teamspeak2', '127.0.0.1', 8767, server.port)
+  assert.equal(state.name, 'TeamSpeak 2 server')
+  assert.equal(state.connect, '127.0.0.1:8767')
+})
+
+test('Minecraft servers are found through their SRV record', async () => {
+  const server = await minecraftServer()
+  servers.push(server)
+
+  await withFakeDns(server.port, async () => {
+    const [noPort, defaultPort, ownPort] = await Promise.all([
+      queryState('minecraft', 'srv.test'),
+      queryState('minecraft', 'srv.test', 25565),
+      queryState('minecraft', 'plain.test', server.port),
+    ])
+    assert.equal(noPort.name, 'Minecraft server')
+    assert.equal(noPort.connect, 'srv.test')
+    assert.equal(defaultPort.name, 'Minecraft server')
+    assert.equal(defaultPort.connect, 'srv.test:25565')
+    assert.equal(ownPort.connect, `plain.test:${server.port}`)
+  })
+})
+
+test('a host with IPv6 and IPv4 addresses is queried over IPv4', async () => {
+  const server = await sourceServer()
+  servers.push(server)
+
+  await withFakeDns(1, async () => {
+    assert.equal((await queryState('teamfortress2', 'dual.test', server.port)).numplayers, 3)
+  })
+})
+
+test('games that need a login are not queried', async () => {
+  const { message } = await queryState('discord', 'example.com')
+  assert.equal(message, '[[game-server-query:needs-login]]')
 })
 
 test('eachLimit runs at most the given number at once', async () => {

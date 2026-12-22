@@ -1,6 +1,6 @@
 # NodeBB Widget Game-Server-Query
 
-Adds one widget, "Game Server Query", that shows the status of a game server. Queries are made with [GameDig](https://github.com/gamedig/node-gamedig), so any game it supports can be used.
+Adds one widget, "Game Server Query", that shows the status of a game server. Queries are made with [GameDig](https://github.com/gamedig/node-gamedig), so most of the games it supports can be used. The form leaves out games that GameDig can only query with a login or token, because the widget has no fields for those: Discord, Farming Simulator, Hawakening, Palworld, SCP: Secret Laboratory, ShootMania and TrackMania.
 
 Requires NodeBB 4.14 or later.
 
@@ -9,12 +9,12 @@ Requires NodeBB 4.14 or later.
 1. Install and activate the plugin, then rebuild and restart NodeBB.
 2. Go to Admin → Extend → Widgets and drag "Game Server Query" into a widget area.
 3. Pick the game type and enter the host. Port and query port are only needed when the server does not use the game's defaults.
-   - **Port** is the port players connect to. GameDig also tries the game's usual query port next to it.
-   - **Query Port** is only needed if the server uses a separate port for queries. If it's set, only that port is queried. For TeamSpeak 3, this is the ServerQuery port.
+   - **Port** is the port players connect to. GameDig also tries the game's usual query port next to it. For a Minecraft server with an SRV record, leave it empty, like players do.
+   - **Query Port** is only needed if the server uses a separate port for queries. If it's set, only that port is queried. For TeamSpeak, this is the ServerQuery port.
 
 GameDig 5 renamed many games. Widgets saved with version 1.1 of this plugin keep working with the old names.
 
-One NodeBB process queries the servers once a minute, and the widget shows the latest result. A server that could not be reached, or whose last result is more than five minutes old, shows as "Server offline".
+One NodeBB process queries the servers once a minute, and the widget shows the latest result. A query that gets no answer is tried a second time. A server that could not be reached, or whose last result is more than five minutes old, shows as "Server offline".
 
 Each query runs in its own short-lived Node.js process, up to four at a time. A game server's reply is read there, not in NodeBB, so a server that sends far too much data or never finishes can't slow down or crash the forum: the query process is stopped if it uses more than 128 MB of memory or runs for more than 30 seconds, and the widget shows the server as offline. Query processes don't follow HTTP redirects, so a game server can't send the forum's request to some other address.
 
@@ -35,7 +35,7 @@ A custom template is parsed with [benchpressjs](https://github.com/benchpressjs/
 | `{name}` | Server name, or "Server offline" when there is no result to take a name from |
 | `{map}` | Current map |
 | `{numplayers}` / `{maxplayers}` | Player counts |
-| `{connect}` | Address and port to connect to |
+| `{connect}` | Address to connect to, usually with the port |
 | `{ping}` | Query round trip in milliseconds |
 | `{version}` | Server version, when the game reports one |
 | `players` | List of players, each with a `name` |
