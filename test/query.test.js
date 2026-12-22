@@ -128,6 +128,14 @@ test('buffers count towards the memory limit too', async () => {
   assert.match(failure, /too much memory/)
 })
 
+test('a server cannot write control characters to the log', async () => {
+  const status = `HTTP/1.1 500 \u001b[31mFake\tline ${'x'.repeat(5000)}\r\ncontent-length: 0\r\n\r\n`
+  const { failure } = await query(await start('tcpServer', socket => socket.end(status)))
+  assert.match(failure, /500/)
+  assert.doesNotMatch(failure, /\p{Cc}/u)
+  assert.ok(failure.length <= 300)
+})
+
 test('a query that takes too long is stopped', async () => {
   const started = Date.now()
   const { result, failure } = await query(ports.silent, { deadline: 300 })
@@ -221,9 +229,17 @@ test('players without a name are not listed', async () => {
   assert.equal(state.numplayers, 3)
 })
 
+test('FiveM names have no color codes', async () => {
+  const port = await listen((req, res) => json(res, req.url === '/players.json' ? [{ name: '^1Ann', ping: 20 }] : { version: 7 }))
+  await start('fivemServer', port)
+  const state = await queryState('gta5f', '127.0.0.1', port)
+  assert.equal(state.name, 'Red City')
+  assert.deepEqual(state.players.map(player => player.name), ['Ann'])
+})
+
 test('Xonotic and Nexuiz show names without color codes', async () => {
   const info = { hostname: '^xF80Pok\u00f3j ^7\u2605 CTF^^', sv_maxclients: 16, mapname: 'dance' }
-  const teams = await start('quakeServer', info, ['3 45 1 "^1Red ^xF0FAnn"', '5 60 2 "^xf80J\u00fcrgen"', '0 0 1 "[BOT]Eureka"'])
+  const teams = await start('quakeServer', info, ['3 45 1 "^1Red ^xF0FAnn"', '5 60 2 "^xf80J\u00fcrgen"', '0 0 1 "[BOT]Eureka"', '4 30 1 ""'])
   const noTeams = await start('quakeServer', info, ['3 45 "^1Red ^xF0FAnn"', '5 60 "123"'])
 
   for (const type of ['xonotic', 'nexuiz']) {

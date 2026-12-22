@@ -73,10 +73,10 @@ const sampServer = players => udpServer((message, answer) => {
   answer(Buffer.concat([message.subarray(0, 11), Buffer.from([0, players, 0, 50, 0]), field('SA-MP server'), field('mode'), field('en')]))
 })
 
-// A FiveM server that only answers over UDP.
-const fivemServer = () => udpServer((message, answer) => answer(Buffer.from(
+// The UDP side of a FiveM server.
+const fivemServer = port => udpServer((message, answer) => answer(Buffer.from(
   '\xff\xff\xff\xffinfoResponse\n\\sv_maxclients\\48\\clients\\5\\hostname\\^1Red ^2City\\iv\\7', 'latin1'
-)))
+)), port)
 
 const tcpServer = onData => new Promise((resolve) => {
   const server = net.createServer((socket) => {
@@ -148,6 +148,7 @@ const bedrockServer = (port, name) => udpServer((message, answer) => {
 }, port)
 
 module.exports = {
+  tcpServer,
   sourceServer,
   quakeServer,
   gamespyServer,

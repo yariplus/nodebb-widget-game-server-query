@@ -130,13 +130,20 @@ test('queryOptions uses the default port for ports that are missing or not valid
 test('queryOptions ignores the query port of games that are found by their game port', () => {
   const options = (type, data) => servers.queryOptions(servers.getServer({ type, host: 'h', ...data }), games[type])
   const common = { host: 'h', maxRetries: 2, givenPortOnly: true }
+  const list = { ...common, socketTimeout: 6000 }
 
-  assert.deepEqual(options('squad', { port: '7788', port_query: '27165' }), { type: 'squad', port: 7788, ...common })
-  assert.deepEqual(options('squad', { port_query: '27165' }), { type: 'squad', port: 7787, ...common })
+  assert.deepEqual(options('squad', { port: '7788', port_query: '27165' }), { type: 'squad', port: 7788, ...list })
+  assert.deepEqual(options('squad', { port_query: '27165' }), { type: 'squad', port: 7787, ...list })
   // Version 1.1 queried this one on another port, with another protocol.
   assert.deepEqual(options('mumble', { port_query: '27800' }), { type: 'mumble', port: 64738, ...common })
   // Factorio has no default game port in GameDig, only a query port.
-  assert.deepEqual(options('factorio'), { type: 'factorio', ...common })
+  assert.deepEqual(options('factorio'), { type: 'factorio', ...list })
+})
+
+test('queryOptions leaves time to download a public list', () => {
+  const list = { options: { protocol: 'vintagestory' } }
+  assert.equal(servers.queryOptions(servers.getServer({ type: 'x', host: 'h' }), list).socketTimeout, 6000)
+  assert.equal(servers.queryOptions(servers.getServer({ type: 'x', host: 'h' }), terraria).socketTimeout, undefined)
 })
 
 test('cleanName joins lines with a space and keeps the rest', () => {

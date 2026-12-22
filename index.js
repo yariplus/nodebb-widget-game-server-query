@@ -148,7 +148,7 @@ plugin.getWidgets = async (widgets) => {
 }
 
 plugin.renderWidget = async (widget) => {
-  const { template } = widget.data
+  const template = String(widget.data.template || '')
   const server = getServer(widget.data)
   let state
 
@@ -186,7 +186,7 @@ plugin.renderWidget = async (widget) => {
   }
 
   // The full result as JSON, for templates that print {data} (which escapes it).
-  if (template && template.includes('data')) state.data = JSON.stringify(state, null, 4)
+  if (template.includes('data')) state.data = JSON.stringify(state, null, 4)
 
   // The form in version 1.1 suggested {query.host} for the address.
   state.query = { host: server ? server.host : '' }
@@ -194,7 +194,7 @@ plugin.renderWidget = async (widget) => {
   // Without _i18n, NodeBB uses the language of the visitor's settings.
   if (_i18n) state._i18n = _i18n
 
-  if (template) {
+  if (template.trim()) {
     // The form in version 1.1 suggested {players.length} for the player count.
     // Many games don't send the full list of players, so print the count instead.
     const source = template.replace(/(\{\{?\s*)players\.length(\s*\}\}?)/g, '$1numplayers$2')

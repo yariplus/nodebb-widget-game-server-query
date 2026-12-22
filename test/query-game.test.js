@@ -8,6 +8,7 @@ const assert = require('node:assert/strict')
 const dns = require('dns')
 const { getServer } = require('../lib/servers')
 const { queryGame, plainText } = require('../lib/query-game')
+const { sourceServer } = require('./helpers/fake-servers')
 
 const ADDRESS = '203.0.113.7'
 const { lookup } = dns.promises
@@ -97,6 +98,42 @@ test('players are counted if the server only sends their names', async () => {
   const state = await query('eldewrito', { name: 'Halo', maxPlayers: 16, port: 11774, players: [{ name: 'Ann' }] })
   assert.deepEqual([state.numplayers, state.maxplayers], [1, 16])
   assert.equal(state.connect, 'play.test:11774')
+})
+
+test('a Factorio server that is not in the list says so', async () => {
+  gamedig.protocols.factorio.prototype.request = async () => { throw new Error('Response code 404 (Not Found)') }
+  await assert.rejects(queryGame(getServer({ type: 'factorio', host: 'play.test' }), gamedig), { message: '[[game-server-query:not-listed]]' })
+})
+
+test('the query port is tried for games where GameDig has only that one', async () => {
+  // Stands in for the usual query port of Icarus, 27015.
+  const server = await sourceServer({ gamePort: 17777 })
+  const { options } = gamedig.games.icarus
+  const { port } = options
+  options.port = server.port
+  try {
+    const state = await queryGame(getServer({ type: 'icarus', host: '127.0.0.1', port: '17777' }), gamedig)
+    assert.equal(state.name, 'Source server')
+    assert.equal(state.connect, '127.0.0.1:17777')
+    await assert.rejects(queryGame(getServer({ type: 'icarus', host: '127.0.0.1', port: '17778' }), gamedig), { message: '[[game-server-query:no-answer]]' })
+  } finally {
+    options.port = port
+    server.close()
+  }
+})
+
+test('Unreal Tournament 3 has its own field for the password', async () => {
+  const { prototype } = gamedig.protocols.gamespy3
+  const { run } = prototype
+  try {
+    for (const s7 of [0, 1]) {
+      prototype.run = async (state) => { state.raw = { s7 } }
+      const state = await queryGame(getServer({ type: 'unrealtournament3', host: 'play.test' }), gamedig)
+      assert.equal(state.password, s7 === 1)
+    }
+  } finally {
+    prototype.run = run
+  }
 })
 
 test('the time is unknown when GameDig does not measure it', async () => {

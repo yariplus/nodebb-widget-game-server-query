@@ -28,7 +28,7 @@ Each query runs in its own short-lived Node.js process, up to four at a time. A 
 Leave the template empty to get the default, which looks like this in English:
 
 ```
-<div>
+<div class="text-break">
 {{{ if error }}}
 Server offline
 {{{ else }}}
@@ -62,6 +62,8 @@ To list players:
 ```
 {{{ each players }}}{players.name}<br>{{{ end }}}
 ```
+
+Names can be long and without spaces. Put them in an element with the class `text-break`, like the default does, so that they can't make the page wider than the screen.
 
 To see everything a server returns, use `<pre>{data}</pre>`.
 
