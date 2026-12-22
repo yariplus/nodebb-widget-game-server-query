@@ -41,6 +41,31 @@ const sourceServer = async ({ port = 0, gamePort, drop = 0, players = Buffer.fro
   return server
 }
 
+// A server of a game based on Quake 3. `players` are the lines of its player list.
+const quakeServer = (info, players = []) => udpServer((message, answer) => answer(Buffer.concat([
+  Buffer.from('\xff\xff\xff\xffstatusResponse\n', 'latin1'),
+  Buffer.from([Object.entries(info).map(entry => `\\${entry.join('\\')}`).join(''), ...players, ''].join('\n')),
+])))
+
+// An Unreal Tournament server that says how many players it has, but doesn't list them.
+const gamespyServer = () => udpServer((message, answer) => answer(Buffer.from(
+  '\\gamename\\ut\\hostname\\UT server\\hostport\\7777\\numplayers\\12\\maxplayers\\16\\final\\\\queryid\\5.1'
+)))
+
+// An Unreal Tournament 2004 server that answers the first `answers` of three requests.
+const unrealServer = (rules, answers = 3) => udpServer((message, answer) => {
+  const field = value => Buffer.concat([Buffer.from([value.length + 1]), text(value)])
+  const number = value => { const bytes = Buffer.alloc(4); bytes.writeUInt32LE(value); return bytes }
+  const kind = message[4]
+  if (kind >= answers) return
+  const body = [
+    () => [number(1), field('10.0.0.5'), number(7777), number(7778), field('Unreal server'), field('DM-Rankin'), field('xDeathMatch'), number(1), number(16), number(0)],
+    () => Object.entries(rules).flat().map(field),
+    () => [number(1), field('Ann'), number(50), number(3), number(0)],
+  ][kind]()
+  answer(Buffer.concat([Buffer.from([0x80, 0, 0, 0, kind]), ...body]))
+})
+
 // A San Andreas Multiplayer server that only answers the first request.
 const sampServer = players => udpServer((message, answer) => {
   if (message[10] !== 0x69) return
@@ -67,12 +92,13 @@ const teamspeak2Server = () => {
   return tcpServer((socket, data) => socket.write(`${replies[data.toString().trim().split(' ')[0]]}\r\nOK\r\n`))
 }
 
-// The query port of a TeamSpeak 3 server with one user and one query client.
-const teamspeak3Server = () => {
+// The query port of a TeamSpeak 3 server with one user and one query client. It can
+// refuse to list them.
+const teamspeak3Server = ({ list = true } = {}) => {
   const replies = {
     use: 'TS3\n\rWelcome',
     serverinfo: 'virtualserver_name=A\\p\\sB virtualserver_maxclients=32 virtualserver_clientsonline=2 virtualserver_queryclientsonline=1',
-    clientlist: 'client_nickname=B\\po\\pb client_type=0|client_nickname=query client_type=1',
+    clientlist: list ? 'client_nickname=B\\po\\pb client_type=0|client_nickname=query client_type=1' : '',
     channellist: 'cid=1',
   }
   return tcpServer((socket, data) => socket.write(`${replies[data.toString().trim().split(' ')[0]]}\n\rerror id=0 msg=ok\n\r`))
@@ -87,9 +113,9 @@ const mumbleServer = () => tcpServer(socket => socket.write(JSON.stringify({
 
 // A Minecraft Java Edition server that answers the status request. The last
 // `split` bytes are sent on their own.
-const minecraftServer = ({ players = { max: 20, online: 3 }, description = 'Minecraft server', split = 0 } = {}) => {
-  const varint = value => Buffer.from(value < 128 ? [value] : [(value & 127) | 128, value >> 7])
-  const status = Buffer.from(JSON.stringify({ version: { name: '1.21', protocol: 767 }, players, description }))
+const minecraftServer = ({ players = { max: 20, online: 3 }, description = 'Minecraft server', version = '1.21', split = 0, ...rest } = {}) => {
+  const varint = value => Buffer.from(value < 128 ? [value] : [(value & 127) | 128, ...varint(value >> 7)])
+  const status = Buffer.from(JSON.stringify({ version: { name: version, protocol: 767 }, players, description, ...rest }))
   const body = Buffer.concat([varint(0), varint(status.length), status])
   const reply = Buffer.concat([varint(body.length), body])
   return tcpServer((socket) => {
@@ -113,8 +139,19 @@ const minecraftQueryServer = (port, name) => udpServer((message, answer) => {
   }
 }, port)
 
+// A Bedrock Edition server, or a Java Edition server with Geyser.
+const bedrockServer = (port, name) => udpServer((message, answer) => {
+  if (message[0] !== 1) return
+  const status = Buffer.from(`MCPE;${name};800;1.21.80;5;30;1;World;Survival`)
+  const length = Buffer.from([status.length >> 8, status.length & 255])
+  answer(Buffer.concat([Buffer.from([0x1c]), message.subarray(1, 9), Buffer.alloc(8), message.subarray(9, 25), length, status]))
+}, port)
+
 module.exports = {
   sourceServer,
+  quakeServer,
+  gamespyServer,
+  unrealServer,
   sampServer,
   fivemServer,
   teamspeak2Server,
@@ -122,4 +159,5 @@ module.exports = {
   mumbleServer,
   minecraftServer,
   minecraftQueryServer,
+  bedrockServer,
 }

@@ -99,6 +99,37 @@ test('players are counted if the server only sends their names', async () => {
   assert.equal(state.connect, 'play.test:11774')
 })
 
+test('the time is unknown when GameDig does not measure it', async () => {
+  const hytale = await query('hytale', { Server: { Name: 'Orbis' } })
+  assert.equal(hytale.ping, '?')
+})
+
+test('text that is not text is left out', async () => {
+  const state = await query('hytale', { Server: { Name: 'Orbis' }, Universe: { DefaultWorld: { toString: 1 } }, Players: [{ Name: ['x'] }, { Name: 7 }] })
+  assert.equal(state.map, '')
+  assert.deepEqual(state.players.map(player => player.name), ['7'])
+})
+
+test('IPv6 addresses are in brackets in web requests', async () => {
+  const core = Object.getPrototypeOf(gamedig.protocols.valve.prototype)
+  const { request } = core
+  const urls = []
+  core.request = async ({ url }) => {
+    urls.push(url)
+    return { Info: { Description: 'Eco' }, status: '200', name: 'TShock', players: [] }
+  }
+  try {
+    // One of these uses the host in the address, the other one the IP address.
+    for (const type of ['eco', 'terrariatshock']) {
+      const state = await queryGame(getServer({ type, host: '2001:db8::1', port_query: '7000' }), gamedig)
+      assert.match(state.connect, /^\[2001:db8::1\]:/)
+    }
+  } finally {
+    core.request = request
+  }
+  assert.deepEqual(urls, ['http://[2001:db8::1]:7000/frontpage', 'http://[2001:db8::1]:7000/v2/server/status'])
+})
+
 test('a game that needs a port says so', async () => {
   await assert.rejects(query('renown', { access_token: 'x', sessions: [] }), { message: '[[game-server-query:needs-port]]' })
 })

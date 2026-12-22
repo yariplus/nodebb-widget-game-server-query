@@ -25,15 +25,21 @@ Each query runs in its own short-lived Node.js process, up to four at a time. A 
 
 ## Templates
 
-Leave the template empty to get the default:
+Leave the template empty to get the default, which looks like this in English:
 
 ```
 <div>
+{{{ if error }}}
+Server offline
+{{{ else }}}
 Name: {name}<br>
 Address: {connect}<br>
 Players: {numplayers}/{maxplayers}
+{{{ end }}}
 </div>
 ```
+
+When the server is offline, only `{name}`, `{message}`, `error` and `queriedAt` have a value.
 
 A custom template is parsed with [benchpressjs](https://github.com/benchpressjs/benchpressjs) and gets the GameDig result as its data. Commonly used values:
 
@@ -43,9 +49,10 @@ A custom template is parsed with [benchpressjs](https://github.com/benchpressjs/
 | `{map}` | Current map |
 | `{numplayers}` / `{maxplayers}` | Player counts, or "?" when the server hides them or has no limit |
 | `{connect}` | Address to connect to, usually with the port |
-| `{ping}` | Query round trip in milliseconds |
+| `{ping}` | Query round trip in milliseconds, or "?" for games where GameDig doesn't measure it |
+| `password` | True when the server says that it needs a password |
 | `{version}` | Server version, when the game reports one |
-| `players` | List of players, each with a `name`. Some games send only part of it or nothing, so use `{numplayers}` for the count. |
+| `players` | List of players, each with a `name`. Some games send only part of it, no names or nothing, so use `{numplayers}` for the count. |
 | `error` | True when the server is offline or the query failed |
 | `{message}` | Why, when `error` is true, in the visitor's language |
 | `queriedAt` | When the result was fetched, in milliseconds since 1970 |
@@ -60,13 +67,13 @@ To see everything a server returns, use `<pre>{data}</pre>`.
 
 Values come straight from the game server, so print them with single braces, which escape HTML. Don't put them inside an attribute such as `href` or `src` either: escaping doesn't stop a server from sending a `javascript:` link.
 
-Stored results are kept under 64 KB. If a server sends more than that, the `raw` data is dropped first, then players and bots from the end of their lists, and `truncated` is set. Names and error messages are cut off at 512 characters.
+Stored results are kept under 64 KB. If a server sends more than that, the `raw` data is dropped first, then players and bots from the end of their lists, and `truncated` is set. Names and error messages are cut off at 512 characters, and data that is nested more than 12 levels deep is left out.
 
 The host has to be a plain host name or IP address. If it contains a port, path or user name, the server won't be queried.
 
 ## Translations
 
-The default template and the widget form use the strings in `languages/en-GB/game-server-query.json`. To translate them, add the same file under another language folder, for example `languages/de/game-server-query.json`, then rebuild NodeBB. In a custom template, `{message}` is already translated.
+The default template and the widget form use the strings in `languages/en-GB/game-server-query.json`. To translate them, add the same file under another language folder, for example `languages/de/game-server-query.json`, then rebuild and restart NodeBB. In a custom template, `{message}` is already translated.
 
 ## Development
 

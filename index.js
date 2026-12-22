@@ -186,7 +186,7 @@ plugin.renderWidget = async (widget) => {
   }
 
   // The full result as JSON, for templates that print {data} (which escapes it).
-  state.data = JSON.stringify(state, null, 4)
+  if (template && template.includes('data')) state.data = JSON.stringify(state, null, 4)
 
   // The form in version 1.1 suggested {query.host} for the address.
   state.query = { host: server ? server.host : '' }

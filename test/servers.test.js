@@ -46,6 +46,32 @@ test('fixGames corrects the games that GameDig has', () => {
   servers.fixGames({})
 })
 
+test('the usual ports of a game are tried when the widget has none', () => {
+  const list = structuredClone(games)
+  servers.fixGames(list)
+  // The ports that GameDig tries for a widget without ports, see lib/QueryRunner.js.
+  const tried = (type) => {
+    const { port, port_query, port_query_offset } = list[type].options
+    return [...[port_query_offset || 0].flat().map(offset => port + offset), port_query].filter(Boolean)
+  }
+
+  assert.ok(tried('assettocorsa').includes(8081))
+  assert.ok(tried('hytale').includes(5523))
+  assert.ok(tried('insurgencysandstorm').includes(27131))
+  assert.ok(tried('rust').includes(28016))
+  assert.ok(tried('rust').includes(28017))
+  assert.ok(tried('spaceengineers').includes(27016))
+  assert.ok(tried('vrising').includes(9877))
+  // Widgets that worked with GameDig's own ports still do.
+  for (const type of ['assettocorsa', 'insurgencysandstorm', 'rust', 'spaceengineers', 'vrising']) {
+    const { port, port_query_offset } = games[type].options
+    assert.equal(list[type].options.port, port)
+    for (const offset of [port_query_offset || 0].flat()) {
+      assert.ok(tried(type).includes(port + offset) || !port_query_offset, type)
+    }
+  }
+})
+
 test('getServer trims settings and adds a key', () => {
   const server = servers.getServer({ type: 'minecraft', host: ' example.com ', port: 25565 })
   assert.deepEqual(
@@ -180,6 +206,8 @@ test('readState reports old or undated results as stale', () => {
   const old = servers.readState(JSON.stringify({ name: 'A', queriedAt: 0 }), servers.STALE_AFTER + 1)
   assert.equal(old.error, true)
   assert.equal(old.stale, true)
+  // Templates that don't check for errors would show the server as online.
+  assert.equal(old.name, undefined)
 
   const undated = servers.readState(JSON.stringify({ name: 'A' }), 1)
   assert.equal(undated.stale, true)
@@ -220,6 +248,18 @@ test('shapeResult cuts huge results down to the size limit', () => {
   assert.ok(result.players.length > 100)
   assert.equal(result.players[0].name, 'player0')
   assert.equal(result.players[0].raw, undefined)
+})
+
+test('shapeResult drops what is nested too deep', () => {
+  // About 25 KB, but printed with indents it would be hundreds of megabytes.
+  const nested = JSON.parse('{"a":'.repeat(3500) + '1' + '}'.repeat(3500))
+  const server = servers.getServer({ type: 'minecraft', host: 'h' })
+  const state = { name: 'Test', map: nested, players: [{ name: 'Bob', raw: nested }], raw: { nested, list: [1, null, { b: 2 }] } }
+  const result = servers.shapeResult(server, state, null, 1)
+
+  assert.ok(JSON.stringify(result, null, 4).length < 10000)
+  assert.equal(result.players[0].name, 'Bob')
+  assert.deepEqual(result.raw.list, [1, null, { b: 2 }])
 })
 
 test('shapeResult leaves normal results alone', () => {
