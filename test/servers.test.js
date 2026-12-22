@@ -39,6 +39,13 @@ test('getUnsupported only matches the games that cannot be queried', () => {
   assert.deepEqual([...find('list-gone')].sort(), ['altvmp', 'geneshift'])
 })
 
+test('fixGames corrects the games that GameDig has', () => {
+  const list = { hytale: { options: { port: 5523, protocol: 'hytale' } } }
+  servers.fixGames(list)
+  assert.deepEqual(list.hytale.options, { port: 5520, port_query_offset: 3, protocol: 'hytale' })
+  servers.fixGames({})
+})
+
 test('getServer trims settings and adds a key', () => {
   const server = servers.getServer({ type: 'minecraft', host: ' example.com ', port: 25565 })
   assert.deepEqual(

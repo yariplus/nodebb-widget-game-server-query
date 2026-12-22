@@ -38,8 +38,16 @@ test('servers are found in a list by host name and by IP address', async () => {
     assert.equal((await query('gta5r', rage(host))).connect, 'play.test:22005')
   }
 
-  assert.equal((await query('minetest', luanti('PLAY.test'))).name, 'Listed')
+  for (const host of ['play.test', 'PLAY.test']) {
+    assert.equal((await query('minetest', luanti('Play.test'), { host })).name, 'Listed')
+    assert.equal((await query('gta5r', rage('Play.test'), { host })).name, 'Listed')
+  }
   await assert.rejects(query('minetest', luanti('other.test')), { message: '[[game-server-query:not-listed]]' })
+})
+
+test('a list that is gone is not the same as a server that is not in it', async () => {
+  gamedig.protocols.minetest.prototype.request = async () => { throw new Error('Response code 404 (Not Found)') }
+  await assert.rejects(queryGame(getServer({ type: 'minetest', host: 'play.test' }), gamedig), { message: '[[game-server-query:no-answer]]' })
 })
 
 test('Vintage Story servers are found in their list', async () => {

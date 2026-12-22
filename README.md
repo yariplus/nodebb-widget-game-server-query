@@ -74,4 +74,4 @@ npm run lint
 npm test
 ```
 
-The tests use Node's built-in test runner and fake NodeBB and GameDig, so you don't need a forum or game server to run them. CI runs them on every push and pull request, and the publish workflow runs them before staging a release.
+The tests use Node's built-in test runner with a fake NodeBB and fake game servers, so you don't need a forum or game server to run them. CI runs them on every push and pull request, and the publish workflow runs them before staging a release.
