@@ -186,6 +186,17 @@ test('Minecraft servers are found through their SRV record', async () => {
   })
 })
 
+test('a Minecraft server that hides its player counts is online', async () => {
+  const [hidden, empty] = [await minecraftServer(null), await minecraftServer({ max: 20, online: 0 })]
+  servers.push(hidden, empty)
+
+  const state = await queryState('minecraft', '127.0.0.1', hidden.port)
+  assert.equal(state.name, 'Minecraft server')
+  assert.deepEqual([state.numplayers, state.maxplayers], ['?', '?'])
+  const other = await queryState('minecraft', '127.0.0.1', empty.port)
+  assert.deepEqual([other.numplayers, other.maxplayers], [0, 20])
+})
+
 test('a host with IPv6 and IPv4 addresses is queried over IPv4', async () => {
   const server = await sourceServer()
   servers.push(server)

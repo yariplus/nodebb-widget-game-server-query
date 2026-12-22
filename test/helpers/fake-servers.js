@@ -49,10 +49,10 @@ const teamspeak2Server = () => {
 }
 
 // A Minecraft Java Edition server that answers the status request.
-const minecraftServer = () => {
+const minecraftServer = (players = { max: 20, online: 3 }) => {
   const varint = value => Buffer.from(value < 128 ? [value] : [(value & 127) | 128, value >> 7])
   const status = Buffer.from(JSON.stringify({
-    version: { name: '1.21', protocol: 767 }, players: { max: 20, online: 3 }, description: 'Minecraft server',
+    version: { name: '1.21', protocol: 767 }, players, description: 'Minecraft server',
   }))
   const body = Buffer.concat([varint(0), varint(status.length), status])
   return tcpServer(socket => socket.write(Buffer.concat([varint(body.length), body])))
