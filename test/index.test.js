@@ -223,9 +223,10 @@ test('the form only has games that can be queried, but keeps saved ones', async 
 
 test('the port fields keep whatever was saved', async () => {
   // A number field drops values like "27015 ", and changes when the page is
-  // scrolled with the pointer over it.
+  // scrolled with the pointer over it. A maximum length cuts off a port that is
+  // pasted with a space in front.
   const [{ content }] = await plugin.getWidgets([])
-  assert.doesNotMatch(content, /type="number"/)
+  assert.doesNotMatch(content, /type="number"|maxlength/)
 })
 
 test('the game list is sorted by name and escaped', async () => {
