@@ -1,0 +1,83 @@
+'use strict'
+
+// Queries for games that GameDig finds in a public list, with a fake list. These
+// run in this process, so that the tests can replace GameDig's HTTP requests.
+
+const { test, before, after } = require('node:test')
+const assert = require('node:assert/strict')
+const dns = require('dns')
+const { getServer } = require('../lib/servers')
+const { queryGame, plainText } = require('../lib/query-game')
+
+const ADDRESS = '203.0.113.7'
+const { lookup } = dns.promises
+let gamedig
+
+before(async () => {
+  gamedig = await import('gamedig')
+  dns.promises.lookup = async () => ({ address: ADDRESS, family: 4 })
+})
+
+after(() => { dns.promises.lookup = lookup })
+
+// Queries play.test, where every HTTP request gets `reply`.
+const query = (type, reply, data) => {
+  const { protocol } = gamedig.games[type].options
+  gamedig.protocols[protocol].prototype.request = async () => structuredClone(reply)
+  return queryGame(getServer({ type, host: 'play.test', ...data }), gamedig)
+}
+
+test('servers are found in a list by host name and by IP address', async () => {
+  const luanti = address => ({ list: [{ address, port: 30000, name: 'Listed', clients: 3, clients_max: 20 }] })
+  const rage = host => [{ id: `${host}:22005`, servers: [{ id: `${host}:22005`, name: 'Listed', players: { amount: 5, max: 100 } }] }]
+  const altv = host => [{ address: `${host}:7788`, name: 'Listed', playersCount: 5, maxPlayersCount: 100 }]
+
+  for (const host of ['play.test', ADDRESS]) {
+    const minetest = await query('minetest', luanti(host))
+    assert.equal(minetest.name, 'Listed')
+    assert.equal(minetest.connect, 'play.test:30000')
+    assert.equal((await query('gta5r', rage(host))).connect, 'play.test:22005')
+    assert.equal((await query('gta5am', altv(host))).connect, `altv://${host}:7788`)
+  }
+
+  await assert.rejects(query('minetest', luanti('other.test')), { message: '[[game-server-query:no-answer]]' })
+})
+
+test('games without a query port ignore the one in the widget', async () => {
+  const list = { access_token: 'x', sessions: [{
+    attributes: { ADDRESSBOUND_s: '0.0.0.0:7787', SERVERNAME_s: 'Squad server' },
+    totalPlayers: 40,
+    settings: { maxPublicPlayers: 100 },
+    publicPlayers: [],
+  }] }
+
+  for (const data of [{}, { port_query: '27165' }, { port: '7787', port_query: '27165' }]) {
+    const state = await query('squad', list, data)
+    assert.equal(state.name, 'Squad server')
+    assert.equal(state.connect, 'play.test:7787')
+  }
+})
+
+test('players without a name are not counted', async () => {
+  const state = await query('kspd', { server_name: 'KSP', max_players: 20, port: 6702, players: 'Ann, Bob' })
+  assert.equal(state.players.map(player => player.name).join(), 'Ann,Bob')
+  assert.equal(state.numplayers, 2)
+})
+
+test('players are counted if the server only sends their names', async () => {
+  const state = await query('eldewrito', { name: 'Halo', maxPlayers: 16, port: 11774, players: [{ name: 'Ann' }] })
+  assert.deepEqual([state.numplayers, state.maxplayers], [1, 16])
+  assert.equal(state.connect, 'play.test:11774')
+})
+
+test('a game that needs a port says so', async () => {
+  await assert.rejects(query('renown', { access_token: 'x', sessions: [] }), { message: '[[game-server-query:needs-port]]' })
+})
+
+test('plainText reads every kind of Minecraft text', () => {
+  assert.equal(plainText('a'), 'a')
+  assert.equal(plainText({ text: 'a', extra: [{ text: 'b', extra: ['c'] }, 'd', ['e']] }), 'abcde')
+  assert.equal(plainText({ extra: [{ text: 1 }] }), '1')
+  assert.equal(plainText(null), '')
+  assert.equal(plainText(undefined), '')
+})

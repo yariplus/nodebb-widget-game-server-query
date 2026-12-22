@@ -25,13 +25,15 @@ let games = []
 let lastQuery = 0
 let running = false
 const warned = new Set()
+// Servers whose widget already started a query on its own since the last interval.
+const requested = new Set()
 
 // Queries a server in a child process (see lib/query.js) and returns the JSON to
 // store.
 const queryServer = async (server) => {
   const { result, failure, warning } = await query.queryServer(server)
 
-  if (failure) winston.verbose(`[game-server-query] ${server.type} ${server.host}: ${failure}`)
+  if (failure) winston.verbose(`[game-server-query] ${server.type} ${server.host}: ${translate(failure)}`)
   if (warning && !warned.has(warning)) {
     warned.add(warning)
     winston.warn(`[game-server-query] ${warning}`)
@@ -91,7 +93,10 @@ plugin.load = async (data) => {
 
   // Only one NodeBB process runs the queries. The others just read the results.
   if (nconf.get('runJobs')) {
-    interval = setInterval(queryServers, INTERVAL)
+    interval = setInterval(() => {
+      requested.clear()
+      queryServers()
+    }, INTERVAL)
     queryServers()
   }
 }
@@ -121,7 +126,8 @@ plugin.getWidgets = async (widgets) => {
   try {
     const allGames = [...games, ...await getOldGames()]
       .sort((a, b) => a.name.localeCompare(b.name, 'en'))
-    const content = await app.renderAsync('gsqwidgetedit', { games: allGames })
+    // NodeBB uses the language of the admin pages for templates in admin/.
+    const content = await app.renderAsync('admin/gsqwidgetedit', { games: allGames })
 
     widgets.push({
       widget: 'gsq',
@@ -152,8 +158,13 @@ plugin.renderWidget = async (widget) => {
       state = readState(stored, Date.now())
     } else {
       // New widgets don't have a result yet, so start a query now rather than
-      // waiting for the next interval (at most once every five seconds).
-      if (nconf.get('runJobs') && Date.now() - lastQuery > 5000) queryServers()
+      // waiting for the next interval (at most once every five seconds). Once is
+      // enough: NodeBB also renders widgets that are left in an area the current
+      // theme doesn't have, and those never get a result.
+      if (nconf.get('runJobs') && !running && !requested.has(server.key) && Date.now() - lastQuery > 5000) {
+        requested.add(server.key)
+        queryServers()
+      }
 
       state = { error: true, waiting: true, message: '[[game-server-query:waiting]]' }
     }
@@ -179,7 +190,10 @@ plugin.renderWidget = async (widget) => {
   if (_i18n) state._i18n = _i18n
 
   if (template) {
-    widget.html = await benchpress.compileRender(template, state)
+    // The form in version 1.1 suggested {players.length} for the player count.
+    // Many games don't send the full list of players, so print the count instead.
+    const source = template.replace(/(\{\{?\s*)players\.length(\s*\}\}?)/g, '$1numplayers$2')
+    widget.html = await benchpress.compileRender(source, state)
   } else {
     widget.html = await app.renderAsync('gsqwidget', state)
   }

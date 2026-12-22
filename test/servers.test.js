@@ -83,28 +83,43 @@ test('queryOptions queries only the query port when one is set', () => {
 
 test('queryOptions uses teamspeakQueryPort for TeamSpeak 3', () => {
   const server = servers.getServer({ type: 'teamspeak3', host: 'h', port: '9987', port_query: '10022' })
-  assert.deepEqual(servers.queryOptions(server, teamspeak), { type: 'teamspeak3', host: 'h', maxRetries: 2, port: 9987, teamspeakQueryPort: 10022 })
+  assert.deepEqual(servers.queryOptions(server, teamspeak), { type: 'teamspeak3', host: 'h', maxRetries: 2, port: 9987, givenPortOnly: true, teamspeakQueryPort: 10022 })
 })
 
-test('queryOptions drops ports that are not valid', () => {
+test('queryOptions uses the default port for ports that are missing or not valid', () => {
   const server = servers.getServer({ type: 'terrariatshock', host: 'h', port: 'abc', port_query: '70000' })
-  assert.deepEqual(servers.queryOptions(server, terraria), { type: 'terrariatshock', host: 'h', maxRetries: 2 })
+  assert.deepEqual(servers.queryOptions(server, terraria), { type: 'terrariatshock', host: 'h', maxRetries: 2, port: 7777 })
+})
+
+test('queryOptions ignores the query port of games that are found by their game port', () => {
+  const options = (type, data) => servers.queryOptions(servers.getServer({ type, host: 'h', ...data }), games[type])
+  const common = { host: 'h', maxRetries: 2, givenPortOnly: true }
+
+  assert.deepEqual(options('squad', { port: '7788', port_query: '27165' }), { type: 'squad', port: 7788, ...common })
+  assert.deepEqual(options('squad', { port_query: '27165' }), { type: 'squad', port: 7787, ...common })
+  // Version 1.1 queried this one on another port, with another protocol.
+  assert.deepEqual(options('mumble', { port_query: '27800' }), { type: 'mumble', port: 64738, ...common })
+  // Factorio has no default game port in GameDig, only a query port.
+  assert.deepEqual(options('factorio'), { type: 'factorio', ...common })
 })
 
 test('cleanName joins lines with a space and keeps the rest', () => {
   assert.equal(servers.cleanName('Line one\nLine two'), 'Line one Line two')
   assert.equal(servers.cleanName(' Stonebound \r\n  Pack '), 'Stonebound Pack')
   assert.equal(servers.cleanName(undefined), '')
+  // A long name isn't cut off in the middle of an emoji.
+  assert.equal(servers.cleanName(`${'x'.repeat(servers.MAX_TEXT - 1)}\u{1F600}`), 'x'.repeat(servers.MAX_TEXT - 1))
 })
 
 test('shapeResult adds queriedAt and cleans the name', () => {
   const server = servers.getServer({ type: 'terrariatshock', host: 'h' })
   const result = servers.shapeResult(server, { name: 'A\nB', numplayers: 1, connect: 'h:7777' }, terraria, 123)
   assert.deepEqual(result, { name: 'A B', numplayers: 1, connect: 'h:7777', queriedAt: 123 })
+  assert.equal(servers.shapeResult(server, { name: ' ', connect: 'h:7777' }, terraria, 123).name, 'h')
 })
 
 test('shapeResult shows the address to connect to', () => {
-  const connect = (data, state, game) => servers.shapeResult(servers.getServer({ type: 'x', host: 'h', ...data }), state, game, 1).connect
+  const connect = (data, state, game, reported) => servers.shapeResult(servers.getServer({ type: 'x', host: 'h', ...data }), state, game, 1, reported).connect
   const quake = { options: { port: 28960, protocol: 'quake3' } }
   const minecraft = { options: { port: 25565, protocol: 'minecraft' } }
 
@@ -112,6 +127,8 @@ test('shapeResult shows the address to connect to', () => {
   assert.equal(connect({ port: '7000', port_query: '7900' }, { connect: 'h:7900', queryPort: 7900 }, terraria), 'h:7000')
   // Otherwise the port that the server reports.
   assert.equal(connect({ port_query: '7900' }, { connect: 'h:30000', queryPort: 7900 }, terraria), 'h:30000')
+  assert.equal(connect({ port_query: '7900' }, { connect: 'h:7900', queryPort: 7900 }, terraria, 7900), 'h:7900')
+  assert.equal(connect({}, { connect: 'h:7900', queryPort: 7900 }, terraria, 0), 'h:7777')
   // If it doesn't report one, the default port for games with a separate query
   // port, and the queried port for the others.
   assert.equal(connect({ port_query: '7900' }, { connect: 'h:7900', queryPort: 7900 }, terraria), 'h:7777')
@@ -124,8 +141,12 @@ test('shapeResult shows the address to connect to', () => {
   assert.equal(connect({ host: '::1', port: '7000' }, { connect: '::1:7878', queryPort: 7878 }, terraria), '[::1]:7000')
   assert.equal(connect({ host: '::1' }, { connect: '::1:28960', queryPort: 28960 }, quake), '[::1]:28960')
   assert.equal(connect({ host: '::1' }, { connect: '::1:30000', queryPort: 7878 }, terraria), '[::1]:30000')
-  // Links and other hosts stay as they are.
+  // The host that the server reports can be one that only works on its own network.
+  assert.equal(connect({}, { connect: '10.0.0.5:25200', queryPort: 47200 }, quake), 'h:25200')
+  // Links stay as they are.
   assert.equal(connect({}, { connect: 'altv://10.0.0.1:7788', queryPort: 7788 }, quake), 'altv://10.0.0.1:7788')
+  // Some games have no default port.
+  assert.equal(connect({}, { connect: 'h:undefined', queryPort: undefined }, { options: { protocol: 'renown' } }), 'h')
 })
 
 test('shapeError keeps the message', () => {

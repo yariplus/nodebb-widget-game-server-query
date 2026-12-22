@@ -7,8 +7,9 @@ const { test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
 const http = require('http')
 const path = require('path')
+const zlib = require('zlib')
 const { queryServer, eachLimit } = require('../lib/query')
-const { sourceServer, teamspeak2Server, minecraftServer } = require('./helpers/fake-servers')
+const fake = require('./helpers/fake-servers')
 
 const servers = []
 const requests = { other: 0 }
@@ -18,6 +19,13 @@ const listen = handler => new Promise((resolve) => {
   servers.push(server)
   server.listen(0, '127.0.0.1', () => resolve(server.address().port))
 })
+
+// Starts one of the servers in helpers/fake-servers.js.
+const start = async (name, ...args) => {
+  const server = await fake[name](...args)
+  servers.push(server)
+  return server.port
+}
 
 const json = (res, body) => {
   res.writeHead(200, { 'content-type': 'application/json' })
@@ -30,6 +38,7 @@ const eco = (name, names = ['a', 'b']) => ({
 
 let ports
 const huge = Buffer.from(JSON.stringify(eco('Huge', Array(700000).fill('p'.repeat(90)))))
+const compressed = zlib.gzipSync(Buffer.alloc(400 * 1024 * 1024, ' '), { level: 1 })
 
 before(async () => {
   // Stands in for a service that game servers should not be able to reach.
@@ -46,6 +55,11 @@ before(async () => {
     }),
     // About 64 MB of player names.
     huge: await listen((req, res) => json(res, huge)),
+    // 400 MB of spaces, compressed to 400 KB.
+    compressed: await listen((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip' })
+      res.end(compressed)
+    }),
     silent: await listen(() => {}),
   }
 })
@@ -85,29 +99,33 @@ test('a query runs in a child process and returns the stored JSON', async () => 
 })
 
 test('games that GameDig renamed can still be queried by their old id', async () => {
-  const server = await sourceServer()
-  servers.push(server)
-  assert.equal((await queryState('tf2', '127.0.0.1', server.port)).numplayers, 3)
+  const port = await start('sourceServer')
+  assert.equal((await queryState('tf2', '127.0.0.1', port)).numplayers, 3)
 
-  const unknown = await queryServer({ type: 'nosuchgame', host: '127.0.0.1', port: '', port_query: '1' })
-  assert.match(unknown.failure, /Invalid game: nosuchgame/)
+  const { result } = await queryServer({ type: 'nosuchgame', host: '127.0.0.1', port: '', port_query: '1' })
+  assert.equal(JSON.parse(result).message, '[[game-server-query:unknown-game]]')
 })
 
 test('redirects are not followed', async () => {
   const { result, failure } = await query(ports.redirect)
 
-  assert.equal(JSON.parse(result).error, true)
-  assert.match(failure, /Failed all/)
+  assert.equal(JSON.parse(result).message, '[[game-server-query:no-answer]]')
+  assert.match(failure, /^Failed all 2 attempts; .*302/)
   assert.equal(requests.other, 0)
 })
 
 test('a query that uses too much memory is stopped', async () => {
-  const { result, failure } = await query(ports.huge, { memoryMb: 32 })
-  const state = JSON.parse(result)
+  const { result, failure } = await query(ports.huge, { heapMb: 32, processMb: 4096 })
 
-  assert.equal(state.error, true)
-  assert.equal(state.message, '[[game-server-query:too-large]]')
-  assert.match(failure, /32 MB/)
+  assert.equal(JSON.parse(result).message, '[[game-server-query:too-large]]')
+  assert.match(failure, /too much memory/)
+})
+
+test('buffers count towards the memory limit too', async () => {
+  const { result, failure } = await query(ports.compressed)
+
+  assert.equal(JSON.parse(result).message, '[[game-server-query:too-large]]')
+  assert.match(failure, /too much memory/)
 })
 
 test('a query that takes too long is stopped', async () => {
@@ -143,66 +161,122 @@ test('a query process that cannot be started does not crash the forum', async ()
 })
 
 test('one lost packet does not make a server offline', async () => {
-  const server = await sourceServer({ drop: 1 })
-  servers.push(server)
-  const state = await queryState('teamfortress2', '127.0.0.1', '', server.port)
+  const port = await start('sourceServer', { drop: 1 })
+  const state = await queryState('teamfortress2', '127.0.0.1', '', port)
   assert.equal(state.error, undefined)
   assert.equal(state.numplayers, 3)
 })
 
 test('the port a server reports is the one to connect to', async () => {
-  const same = await sourceServer()
-  const separate = await sourceServer({ gamePort: 30000 })
-  servers.push(same, separate)
+  const same = await start('sourceServer')
+  const separate = await start('sourceServer', { gamePort: 30000 })
 
-  assert.equal((await queryState('teamfortress2', '127.0.0.1', '', same.port)).connect, `127.0.0.1:${same.port}`)
-  assert.equal((await queryState('conanexiles', '127.0.0.1', '', separate.port)).connect, '127.0.0.1:30000')
-  assert.equal((await queryState('conanexiles', '127.0.0.1', 7000, separate.port)).connect, '127.0.0.1:7000')
+  assert.equal((await queryState('teamfortress2', '127.0.0.1', '', same)).connect, `127.0.0.1:${same}`)
+  assert.equal((await queryState('conanexiles', '127.0.0.1', '', same)).connect, `127.0.0.1:${same}`)
+  assert.equal((await queryState('conanexiles', '127.0.0.1', '', separate)).connect, '127.0.0.1:30000')
+  assert.equal((await queryState('conanexiles', '127.0.0.1', 7000, separate)).connect, '127.0.0.1:7000')
+})
+
+test('a server that does not answer every request is online', async () => {
+  const fivem = await queryState('gta5f', '127.0.0.1', await start('fivemServer'))
+  assert.equal(fivem.name, 'Red City')
+  assert.deepEqual([fivem.numplayers, fivem.maxplayers], [5, 48])
+
+  // Says that it has 9 players, but sends none of them.
+  const source = await queryState('teamfortress2', '127.0.0.1', await start('sourceServer', { players: Buffer.from([9, 0]) }))
+  assert.equal(source.name, 'Source server')
+  assert.deepEqual([source.numplayers, source.maxplayers], [3, 24])
 })
 
 test('TeamSpeak 2 is queried on its query port', async () => {
-  const server = await teamspeak2Server()
-  servers.push(server)
-  const state = await queryState('teamspeak2', '127.0.0.1', 8767, server.port)
+  const port = await start('teamspeak2Server')
+  const state = await queryState('teamspeak2', '127.0.0.1', 8767, port)
   assert.equal(state.name, 'TeamSpeak 2 server')
   assert.equal(state.connect, '127.0.0.1:8767')
+  assert.deepEqual([state.numplayers, state.maxplayers], [1, 16])
+})
+
+test('TeamSpeak 3 does not count the query as a player', async () => {
+  const state = await queryState('teamspeak3', '127.0.0.1', '', await start('teamspeak3Server'))
+  assert.equal(state.name, 'A| B')
+  assert.deepEqual(state.players.map(player => player.name), ['B|o|b'])
+  assert.deepEqual([state.numplayers, state.maxplayers], [1, 32])
+  assert.equal(state.connect, '127.0.0.1:9987')
+})
+
+test('a server without a name or player limit shows its host and a question mark', async () => {
+  const state = await queryState('mgm', '127.0.0.1', '', await start('mumbleServer'))
+  assert.equal(state.name, '127.0.0.1')
+  assert.deepEqual([state.numplayers, state.maxplayers], [2, '?'])
+  assert.equal(state.connect, '127.0.0.1:64738')
+  assert.equal(state.version, '')
 })
 
 test('Minecraft servers are found through their SRV record', async () => {
-  const server = await minecraftServer()
-  servers.push(server)
+  const port = await start('minecraftServer')
 
-  await withFakeDns(server.port, async () => {
+  await withFakeDns(port, async () => {
     const [noPort, defaultPort, ownPort] = await Promise.all([
       queryState('minecraft', 'srv.test'),
       queryState('minecraft', 'srv.test', 25565),
-      queryState('minecraft', 'plain.test', server.port),
+      queryState('minecraft', 'plain.test', port),
     ])
     assert.equal(noPort.name, 'Minecraft server')
     assert.equal(noPort.connect, 'srv.test')
     assert.equal(defaultPort.name, 'Minecraft server')
     assert.equal(defaultPort.connect, 'srv.test:25565')
-    assert.equal(ownPort.connect, `plain.test:${server.port}`)
+    assert.equal(ownPort.connect, `plain.test:${port}`)
   })
 })
 
 test('a Minecraft server that hides its player counts is online', async () => {
-  const [hidden, empty] = [await minecraftServer(null), await minecraftServer({ max: 20, online: 0 })]
-  servers.push(hidden, empty)
+  const hidden = await queryState('minecraft', '127.0.0.1', await start('minecraftServer', { players: null }))
+  assert.equal(hidden.name, 'Minecraft server')
+  assert.deepEqual([hidden.numplayers, hidden.maxplayers], ['?', '?'])
 
-  const state = await queryState('minecraft', '127.0.0.1', hidden.port)
-  assert.equal(state.name, 'Minecraft server')
-  assert.deepEqual([state.numplayers, state.maxplayers], ['?', '?'])
-  const other = await queryState('minecraft', '127.0.0.1', empty.port)
-  assert.deepEqual([other.numplayers, other.maxplayers], [0, 20])
+  const empty = await queryState('minecraft', '127.0.0.1', await start('minecraftServer', { players: { max: 20, online: 0 } }))
+  assert.deepEqual([empty.numplayers, empty.maxplayers], [0, 20])
+})
+
+test('every kind of Minecraft server name is read', async () => {
+  const names = [
+    '\u00a7aGreen\nline',
+    { text: 'Green', extra: ['\n', { text: 'li', extra: [{ text: 'ne' }] }] },
+    ['', { text: 'Green ' }, 'line'],
+  ]
+  for (const description of names) {
+    const port = await start('minecraftServer', { description })
+    assert.equal((await queryState('minecraft', '127.0.0.1', port)).name, 'Green line')
+  }
+})
+
+test('a Minecraft status that ends in a packet of its own is read', async () => {
+  const port = await start('minecraftServer', { split: 1 })
+  assert.equal((await queryState('minecraft', '127.0.0.1', port)).name, 'Minecraft server')
+})
+
+test('a Minecraft server found by its query port shows the port to connect to', async () => {
+  const port = await start('minecraftServer', { description: 'Caf\u00e9 \u2605' })
+  const queryPort = await start('minecraftQueryServer', port, 'Caf\u00e9 ?')
+  assert.equal(queryPort, port)
+
+  // Players see the name and counts in the status, not these.
+  const both = await queryState('minecraft', '127.0.0.1', '', port)
+  assert.equal(both.name, 'Caf\u00e9 \u2605')
+  assert.deepEqual([both.numplayers, both.maxplayers], [3, 20])
+  assert.equal(both.connect, `127.0.0.1:${port}`)
+
+  const queryOnly = await queryState('minecraft', '127.0.0.1', '', await start('minecraftQueryServer', 0, 'Query'))
+  assert.equal(queryOnly.name, 'Query')
+  assert.deepEqual([queryOnly.numplayers, queryOnly.maxplayers], [7, 50])
+  assert.equal(queryOnly.connect, '127.0.0.1:25570')
 })
 
 test('a host with IPv6 and IPv4 addresses is queried over IPv4', async () => {
-  const server = await sourceServer()
-  servers.push(server)
+  const port = await start('sourceServer')
 
   await withFakeDns(1, async () => {
-    assert.equal((await queryState('teamfortress2', 'dual.test', server.port)).numplayers, 3)
+    assert.equal((await queryState('teamfortress2', 'dual.test', port)).numplayers, 3)
   })
 })
 

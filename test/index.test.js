@@ -97,6 +97,40 @@ test('templates suggested by version 1.1 still show the address', async () => {
   assert.equal(await render({ ...server, template: '{query.host} {players.length}/{maxplayers}' }), 'h 1/4')
 })
 
+test('{players.length} is the player count, also without a full list of players', async () => {
+  const server = { type: 'minecraft', host: 'h' }
+  const store = state => { hash[getServer(server).key] = JSON.stringify({ ...state, queriedAt: Date.now() }) }
+
+  store({ numplayers: 12, players: [{ name: 'Bob' }] })
+  assert.equal(await render({ ...server, template: '{players.length} {{players.length}}' }), '12 12')
+  // The list itself is still the list.
+  store({ numplayers: 12, players: [] })
+  assert.equal(await render({ ...server, template: '{{{ if players.length }}}list{{{ else }}}none{{{ end }}}' }), 'none')
+})
+
+test('a widget that no area has starts only one query', async () => {
+  config.runJobs = true
+  const getAreas = stubs['./src/widgets/admin'].getAreas
+  const { now } = Date
+  let runs = 0
+  stubs['./src/widgets/admin'].getAreas = async () => { runs++; return [] }
+  try {
+    await plugin.load({ app })
+    for (let i = 1; i <= 5; i++) {
+      Date.now = () => now() + i * 10000
+      await render({ type: 'minecraft', host: 'leftover' })
+      await new Promise(resolve => setImmediate(resolve))
+    }
+  } finally {
+    Date.now = now
+    stubs['./src/widgets/admin'].getAreas = getAreas
+    config.runJobs = false
+    await plugin.load({ app })
+  }
+  // One when the plugin loads, and one for the widget.
+  assert.equal(runs, 2)
+})
+
 test('error messages from a query are not translated', async () => {
   const server = { type: 'minecraft', host: 'down' }
   const message = 'x [[game-server-query:offline]]'
@@ -240,7 +274,7 @@ test('the game list is sorted by name and escaped', async () => {
 
 test('every translation key used has an English string', () => {
   const strings = require('../languages/en-GB/game-server-query.json')
-  const sources = ['index.js', 'lib/servers.js', 'lib/query.js', 'lib/query-process.js', 'gsqwidget.tpl', 'gsqwidgetedit.tpl']
+  const sources = ['index.js', 'lib/servers.js', 'lib/query.js', 'lib/query-game.js', 'gsqwidget.tpl', 'admin/gsqwidgetedit.tpl']
     .map(file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8'))
     .join('\n')
   const keys = [...sources.matchAll(/game-server-query:([\w-]+)/g)].map(match => match[1])

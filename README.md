@@ -10,13 +10,15 @@ Requires NodeBB 4.14 or later.
 2. Go to Admin → Extend → Widgets and drag "Game Server Query" into a widget area.
 3. Pick the game type and enter the host. Port and query port are only needed when the server does not use the game's defaults.
    - **Port** is the port players connect to. GameDig also tries the game's usual query port next to it. For a Minecraft server with an SRV record, leave it empty, like players do.
-   - **Query Port** is only needed if the server uses a separate port for queries. If it's set, only that port is queried. For TeamSpeak, this is the ServerQuery port.
+   - **Query Port** is only needed if the server uses a separate port for queries, and not the one that is usual for its game. If it's set, only that port is queried. For TeamSpeak, this is the ServerQuery port. Some games don't have one and ignore it: ARK: Survival Ascended, BeamMP, Broke Protocol, Factorio, Geneshift, GTA V (alt:V and RageMP), Minetest, Mumble, Mutant Factions, Renegade X, Renown, Squad, The Isle Evrima and Vintage Story.
+
+Most games are queried over UDP, which GameDig only sends over IPv4. For those the server needs an IPv4 address.
 
 GameDig 5 renamed many games. Widgets saved with version 1.1 of this plugin keep working with the old names.
 
-One NodeBB process queries the servers once a minute, and the widget shows the latest result. A query that gets no answer is tried a second time. A server that could not be reached, or whose last result is more than five minutes old, shows as "Server offline".
+One NodeBB process queries the servers once a minute, and the widget shows the latest result. A query that gets no answer is tried a second time. A server that answers only some of GameDig's requests is shown with what it did send. A server that could not be reached, or whose last result is more than five minutes old, shows as "Server offline".
 
-Each query runs in its own short-lived Node.js process, up to four at a time. A game server's reply is read there, not in NodeBB, so a server that sends far too much data or never finishes can't slow down or crash the forum: the query process is stopped if it uses more than 128 MB of memory or runs for more than 30 seconds, and the widget shows the server as offline. Query processes don't follow HTTP redirects, so a game server can't send the forum's request to some other address.
+Each query runs in its own short-lived Node.js process, up to four at a time. A game server's reply is read there, not in NodeBB, so a server that sends far too much data or never finishes can't slow down or crash the forum: the query process is stopped if it uses more than 300 MB of memory or runs for more than 30 seconds, and the widget shows the server as offline. Query processes don't follow HTTP redirects, so a game server can't send the forum's request to some other address.
 
 ## Templates
 
@@ -32,13 +34,13 @@ A custom template is parsed with [benchpressjs](https://github.com/benchpressjs/
 
 | Variable | Value |
 |---|---|
-| `{name}` | Server name, or "Server offline" when there is no result to take a name from |
+| `{name}` | Server name, or the host if the server doesn't send a name, or "Server offline" when there is no result |
 | `{map}` | Current map |
-| `{numplayers}` / `{maxplayers}` | Player counts |
+| `{numplayers}` / `{maxplayers}` | Player counts, or "?" when the server hides them or has no limit |
 | `{connect}` | Address to connect to, usually with the port |
 | `{ping}` | Query round trip in milliseconds |
 | `{version}` | Server version, when the game reports one |
-| `players` | List of players, each with a `name` |
+| `players` | List of players, each with a `name`. Some games send only part of it or nothing, so use `{numplayers}` for the count. |
 | `error` | True when the server is offline or the query failed |
 | `{message}` | Why, when `error` is true, in the visitor's language |
 | `queriedAt` | When the result was fetched, in milliseconds since 1970 |
