@@ -5,6 +5,7 @@
   "main": "index.js",
   "files": [
     "index.js",
+    "admin",
     "lib",
     "*.tpl",
     "plugin.json",
@@ -13,7 +14,7 @@
   ],
   "scripts": {
     "lint": "eslint .",
-    "test": "node --test"
+    "test": "node --test test/*.test.js"
   },
   "repository": {
     "type": "git",
@@ -28,7 +29,7 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "gamedig": "^5.3.2"
+    "gamedig": "^5.3.3"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

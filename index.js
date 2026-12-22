@@ -9,7 +9,7 @@ const db = require.main.require('./src/database')
 const widgetAdmin = require.main.require('./src/widgets/admin')
 const { games: gameList } = require('gamedig')
 
-const { INTERVAL, findGameId, getServer, getServers, readState } = require('./lib/servers')
+const { INTERVAL, findGameId, getUnsupported, getServer, getServers, readState } = require('./lib/servers')
 // Used through the module, so the tests can replace queryServer.
 const query = require('./lib/query')
 const english = require('./languages/en-GB/game-server-query.json')
@@ -24,15 +24,22 @@ let interval
 let games = []
 let lastQuery = 0
 let running = false
-const warned = new Set()
 
-// Queries a server in a worker thread (see lib/query.js) and returns the JSON
-// to store.
+// Warnings that are already in the log. Their text can come from a game server,
+// so there is a limit.
+const warned = new Set()
+const MAX_WARNINGS = 20
+
+// Servers whose widget already started a query on its own since the last interval.
+const requested = new Set()
+
+// Queries a server in a child process (see lib/query.js) and returns the JSON to
+// store.
 const queryServer = async (server) => {
   const { result, failure, warning } = await query.queryServer(server)
 
-  if (failure) winston.verbose(`[game-server-query] ${server.type} ${server.host}: ${failure}`)
-  if (warning && !warned.has(warning)) {
+  if (failure) winston.verbose(`[game-server-query] ${server.type} ${server.host}: ${translate(failure)}`)
+  if (warning && !warned.has(warning) && warned.size < MAX_WARNINGS) {
     warned.add(warning)
     winston.warn(`[game-server-query] ${warning}`)
   }
@@ -49,16 +56,16 @@ const queryServers = async () => {
 
   try {
     const servers = getServers(await widgetAdmin.getAreas())
-    const results = {}
 
+    // Each result is saved right away, so a server that is slow to answer or
+    // offline doesn't hold up the others.
     await query.eachLimit(servers, query.CONCURRENCY, async (server) => {
-      results[server.key] = await queryServer(server)
+      await db.setObjectField(HASH, server.key, await queryServer(server))
     })
 
-    if (servers.length) await db.setObject(HASH, results)
-
+    const used = new Set(servers.map(server => server.key))
     const keys = await db.getObjectKeys(HASH)
-    const unused = keys.filter(key => !Object.prototype.hasOwnProperty.call(results, key))
+    const unused = keys.filter(key => !used.has(key))
     if (unused.length) await db.deleteObjectFields(HASH, unused)
   } catch (err) {
     winston.error(`[game-server-query] Could not query servers: ${err.stack || err}`)
@@ -82,6 +89,7 @@ plugin.load = async (data) => {
 
   // Benchpress escapes these names when it renders the form.
   games = Object.entries(gameList)
+    .filter(([, game]) => !getUnsupported(game))
     .map(([id, game]) => ({ id, name: game.name, protocol: game.options.protocol }))
     .sort((a, b) => a.name.localeCompare(b.name, 'en'))
 
@@ -90,12 +98,15 @@ plugin.load = async (data) => {
 
   // Only one NodeBB process runs the queries. The others just read the results.
   if (nconf.get('runJobs')) {
-    interval = setInterval(queryServers, INTERVAL)
+    interval = setInterval(() => {
+      requested.clear()
+      queryServers()
+    }, INTERVAL)
     queryServers()
   }
 }
 
-// Lists the game types that saved widgets use but GameDig no longer lists.
+// Lists the game types that saved widgets use but the form doesn't offer.
 // The form needs an option for each of them: without one the field is empty,
 // and saving the widgets page would remove the type from the widget.
 const getOldGames = async () => {
@@ -103,7 +114,7 @@ const getOldGames = async () => {
   for (const area of await widgetAdmin.getAreas()) {
     for (const widget of Array.isArray(area.data) ? area.data : []) {
       const type = widget && widget.widget === 'gsq' && widget.data && widget.data.type
-      if (type && typeof type === 'string' && !Object.hasOwn(gameList, type)) types.add(type)
+      if (type && typeof type === 'string' && !games.some(game => game.id === type)) types.add(type)
     }
   }
 
@@ -111,6 +122,7 @@ const getOldGames = async () => {
     const current = findGameId(gameList, id)
     if (!current) return { id, name: id, unsupported: true }
     const { name, options } = gameList[current]
+    if (getUnsupported(gameList[current])) return { id, name, unsupported: true }
     return { id, name, protocol: `${options.protocol}, ${id}` }
   })
 }
@@ -119,7 +131,8 @@ plugin.getWidgets = async (widgets) => {
   try {
     const allGames = [...games, ...await getOldGames()]
       .sort((a, b) => a.name.localeCompare(b.name, 'en'))
-    const content = await app.renderAsync('gsqwidgetedit', { games: allGames })
+    // NodeBB uses the language of the admin pages for templates in admin/.
+    const content = await app.renderAsync('admin/gsqwidgetedit', { games: allGames })
 
     widgets.push({
       widget: 'gsq',
@@ -150,8 +163,13 @@ plugin.renderWidget = async (widget) => {
       state = readState(stored, Date.now())
     } else {
       // New widgets don't have a result yet, so start a query now rather than
-      // waiting for the next interval (at most once every five seconds).
-      if (nconf.get('runJobs') && Date.now() - lastQuery > 5000) queryServers()
+      // waiting for the next interval (at most once every five seconds). Once is
+      // enough: NodeBB also renders widgets that are left in an area the current
+      // theme doesn't have, and those never get a result.
+      if (nconf.get('runJobs') && !running && !requested.has(server.key) && Date.now() - lastQuery > 5000) {
+        requested.add(server.key)
+        queryServers()
+      }
 
       state = { error: true, waiting: true, message: '[[game-server-query:waiting]]' }
     }
@@ -170,8 +188,17 @@ plugin.renderWidget = async (widget) => {
   // The full result as JSON, for templates that print {data} (which escapes it).
   state.data = JSON.stringify(state, null, 4)
 
+  // The form in version 1.1 suggested {query.host} for the address.
+  state.query = { host: server ? server.host : '' }
+
+  // Without _i18n, NodeBB uses the language of the visitor's settings.
+  if (_i18n) state._i18n = _i18n
+
   if (template) {
-    widget.html = await benchpress.compileRender(template, { ...state, _i18n })
+    // The form in version 1.1 suggested {players.length} for the player count.
+    // Many games don't send the full list of players, so print the count instead.
+    const source = template.replace(/(\{\{?\s*)players\.length(\s*\}\}?)/g, '$1numplayers$2')
+    widget.html = await benchpress.compileRender(source, state)
   } else {
     widget.html = await app.renderAsync('gsqwidget', state)
   }

@@ -14,12 +14,12 @@
 <div class="row">
   <div class="col-sm-6 mb-3">
     <label class="form-label">{{tx("game-server-query:port")}}</label>
-    <input class="form-control" name="port" placeholder="{{tx("game-server-query:optional")}}" type="number" min="1" max="65535" step="1">
+    <input class="form-control" name="port" placeholder="{{tx("game-server-query:optional")}}" type="text" inputmode="numeric" autocomplete="off">
     <p class="form-text">{{tx("game-server-query:port-help")}}</p>
   </div>
   <div class="col-sm-6 mb-3">
     <label class="form-label">{{tx("game-server-query:port-query")}}</label>
-    <input class="form-control" name="port_query" placeholder="{{tx("game-server-query:optional")}}" type="number" min="1" max="65535" step="1">
+    <input class="form-control" name="port_query" placeholder="{{tx("game-server-query:optional")}}" type="text" inputmode="numeric" autocomplete="off">
     <p class="form-text">{{tx("game-server-query:port-query-help")}}</p>
   </div>
 </div>
