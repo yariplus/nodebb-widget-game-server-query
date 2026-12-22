@@ -28,9 +28,11 @@ Each query runs in its own short-lived Node.js process, up to four at a time. A 
 Leave the template empty to get the default:
 
 ```
+<div>
 Name: {name}<br>
 Address: {connect}<br>
 Players: {numplayers}/{maxplayers}
+</div>
 ```
 
 A custom template is parsed with [benchpressjs](https://github.com/benchpressjs/benchpressjs) and gets the GameDig result as its data. Commonly used values:

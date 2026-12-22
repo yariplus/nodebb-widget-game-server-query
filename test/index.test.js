@@ -72,7 +72,7 @@ beforeEach(async () => {
 })
 
 test('a widget without a host renders as offline', async () => {
-  assert.equal(await render({ type: 'minecraft' }), '(game-server-query:offline)')
+  assert.equal(await render({ type: 'minecraft' }), '<div> (game-server-query:offline) </div>')
 })
 
 test('a widget with an invalid host says so', async () => {
@@ -139,7 +139,7 @@ test('error messages from a query are not translated', async () => {
 })
 
 test('a widget with no result yet renders as offline', async () => {
-  assert.equal(await render({ type: 'minecraft', host: 'h' }), '(game-server-query:offline)')
+  assert.equal(await render({ type: 'minecraft', host: 'h' }), '<div> (game-server-query:offline) </div>')
 })
 
 test('queryServers stores results for every server, once each', async () => {
@@ -152,7 +152,7 @@ test('queryServers stores results for every server, once each', async () => {
   await plugin._queryServers()
 
   assert.deepEqual(queries, [{ type: 'terrariatshock', host: 'h', maxRetries: 2, port: 7900, givenPortOnly: true }])
-  assert.equal(await render(server), '(game-server-query:name): Test Server<br> (game-server-query:address): h:7777<br> (game-server-query:players): 1/4')
+  assert.equal(await render(server), '<div> (game-server-query:name): Test Server<br> (game-server-query:address): h:7777<br> (game-server-query:players): 1/4 </div>')
 })
 
 test('a slow server does not hold up the results of the others', async () => {
@@ -165,7 +165,7 @@ test('a slow server does not hold up the results of the others', async () => {
   const done = plugin._queryServers()
   await new Promise(resolve => setTimeout(resolve, 10))
   assert.match(await render(fast), /Test Server/)
-  assert.equal(await render(slow), '(game-server-query:offline)')
+  assert.equal(await render(slow), '<div> (game-server-query:offline) </div>')
 
   finish(await online())
   await done
@@ -183,7 +183,7 @@ test('failed queries are stored with their message', async () => {
   const stored = JSON.parse(hash[getServer(server).key])
   assert.equal(stored.error, true)
   assert.equal(stored.message, 'Failed all 2 attempts')
-  assert.equal(await render(server), '(game-server-query:offline)')
+  assert.equal(await render(server), '<div> (game-server-query:offline) </div>')
   assert.match(await render({ ...server, template: '{message}' }), /Failed all 2 attempts/)
 
   answer = async () => ({ name: 'Test\nServer', numplayers: 1, maxplayers: 4, connect: 'h:1', players: [{ name: '<b>Bob</b>' }] })
