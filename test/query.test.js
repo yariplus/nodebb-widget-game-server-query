@@ -160,6 +160,21 @@ test('a query process that cannot be started does not crash the forum', async ()
   await new Promise(resolve => setTimeout(resolve, 100))
 })
 
+test('the log says why a query process stopped early', async () => {
+  const { NODE_OPTIONS } = process.env
+  process.env.NODE_OPTIONS = `--import "data:text/javascript,throw new Error('No thread')"`
+  let answer
+  try {
+    answer = await query(ports.online)
+  } finally {
+    if (NODE_OPTIONS === undefined) delete process.env.NODE_OPTIONS
+    else process.env.NODE_OPTIONS = NODE_OPTIONS
+  }
+
+  assert.equal(JSON.parse(answer.result).message, '[[game-server-query:query-failed]]')
+  assert.equal(answer.warning, 'A query stopped early (exit code 1): Error: No thread')
+})
+
 test('one lost packet does not make a server offline', async () => {
   const port = await start('sourceServer', { drop: 1 })
   const state = await queryState('teamfortress2', '127.0.0.1', '', port)
@@ -177,6 +192,18 @@ test('the port a server reports is the one to connect to', async () => {
   assert.equal((await queryState('conanexiles', '127.0.0.1', 7000, separate)).connect, '127.0.0.1:7000')
 })
 
+test('the usual query port is tried for a server on another port', async () => {
+  // Enshrouded has a fixed query port. The server on it must be the right one.
+  await start('sourceServer', { port: 15637, gamePort: 15700 })
+  const [right, other] = await Promise.all([
+    queryState('enshrouded', '127.0.0.1', 15700),
+    queryState('enshrouded', '127.0.0.1', 15800),
+  ])
+  assert.equal(right.name, 'Source server')
+  assert.equal(right.connect, '127.0.0.1:15700')
+  assert.equal(other.message, '[[game-server-query:no-answer]]')
+})
+
 test('a server that does not answer every request is online', async () => {
   const fivem = await queryState('gta5f', '127.0.0.1', await start('fivemServer'))
   assert.equal(fivem.name, 'Red City')
@@ -186,6 +213,10 @@ test('a server that does not answer every request is online', async () => {
   const source = await queryState('teamfortress2', '127.0.0.1', await start('sourceServer', { players: Buffer.from([9, 0]) }))
   assert.equal(source.name, 'Source server')
   assert.deepEqual([source.numplayers, source.maxplayers], [3, 24])
+
+  const samp = await queryState('gtasam', '127.0.0.1', await start('sampServer', 0))
+  assert.equal(samp.name, 'SA-MP server')
+  assert.deepEqual([samp.numplayers, samp.maxplayers], [0, 50])
 })
 
 test('TeamSpeak 2 is queried on its query port', async () => {
@@ -230,11 +261,10 @@ test('Minecraft servers are found through their SRV record', async () => {
 })
 
 test('a Minecraft server that hides its player counts is online', async () => {
-  const hidden = await queryState('minecraft', '127.0.0.1', await start('minecraftServer', { players: null }))
+  const [hidden, empty] = await Promise.all([null, { max: 20, online: 0 }].map(async players =>
+    queryState('minecraft', '127.0.0.1', await start('minecraftServer', { players }))))
   assert.equal(hidden.name, 'Minecraft server')
   assert.deepEqual([hidden.numplayers, hidden.maxplayers], ['?', '?'])
-
-  const empty = await queryState('minecraft', '127.0.0.1', await start('minecraftServer', { players: { max: 20, online: 0 } }))
   assert.deepEqual([empty.numplayers, empty.maxplayers], [0, 20])
 })
 
@@ -244,10 +274,9 @@ test('every kind of Minecraft server name is read', async () => {
     { text: 'Green', extra: ['\n', { text: 'li', extra: [{ text: 'ne' }] }] },
     ['', { text: 'Green ' }, 'line'],
   ]
-  for (const description of names) {
-    const port = await start('minecraftServer', { description })
-    assert.equal((await queryState('minecraft', '127.0.0.1', port)).name, 'Green line')
-  }
+  const states = await Promise.all(names.map(async description =>
+    queryState('minecraft', '127.0.0.1', await start('minecraftServer', { description }))))
+  assert.deepEqual(states.map(state => state.name), ['Green line', 'Green line', 'Green line'])
 })
 
 test('a Minecraft status that ends in a packet of its own is read', async () => {

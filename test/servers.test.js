@@ -31,9 +31,12 @@ test('findGameId finds the ids from version 1.1 that GameDig does not list', () 
   }
 })
 
-test('needsLogin only matches the games that need one', () => {
-  const names = Object.values(games).filter(servers.needsLogin).map(game => game.options.protocol)
-  assert.deepEqual([...new Set(names)].sort(), ['discord', 'farmingsimulator', 'hawakening', 'nadeo', 'palworld', 'scpsl'])
+test('getUnsupported only matches the games that cannot be queried', () => {
+  const find = message => new Set(Object.values(games)
+    .filter(game => servers.getUnsupported(game) === `[[game-server-query:${message}]]`)
+    .map(game => game.options.protocol))
+  assert.deepEqual([...find('needs-login')].sort(), ['discord', 'farmingsimulator', 'hawakening', 'nadeo', 'palworld', 'scpsl'])
+  assert.deepEqual([...find('list-gone')].sort(), ['altvmp', 'geneshift'])
 })
 
 test('getServer trims settings and adds a key', () => {

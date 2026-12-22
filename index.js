@@ -9,7 +9,7 @@ const db = require.main.require('./src/database')
 const widgetAdmin = require.main.require('./src/widgets/admin')
 const { games: gameList } = require('gamedig')
 
-const { INTERVAL, findGameId, needsLogin, getServer, getServers, readState } = require('./lib/servers')
+const { INTERVAL, findGameId, getUnsupported, getServer, getServers, readState } = require('./lib/servers')
 // Used through the module, so the tests can replace queryServer.
 const query = require('./lib/query')
 const english = require('./languages/en-GB/game-server-query.json')
@@ -24,7 +24,12 @@ let interval
 let games = []
 let lastQuery = 0
 let running = false
+
+// Warnings that are already in the log. Their text can come from a game server,
+// so there is a limit.
 const warned = new Set()
+const MAX_WARNINGS = 20
+
 // Servers whose widget already started a query on its own since the last interval.
 const requested = new Set()
 
@@ -34,7 +39,7 @@ const queryServer = async (server) => {
   const { result, failure, warning } = await query.queryServer(server)
 
   if (failure) winston.verbose(`[game-server-query] ${server.type} ${server.host}: ${translate(failure)}`)
-  if (warning && !warned.has(warning)) {
+  if (warning && !warned.has(warning) && warned.size < MAX_WARNINGS) {
     warned.add(warning)
     winston.warn(`[game-server-query] ${warning}`)
   }
@@ -84,7 +89,7 @@ plugin.load = async (data) => {
 
   // Benchpress escapes these names when it renders the form.
   games = Object.entries(gameList)
-    .filter(([, game]) => !needsLogin(game))
+    .filter(([, game]) => !getUnsupported(game))
     .map(([id, game]) => ({ id, name: game.name, protocol: game.options.protocol }))
     .sort((a, b) => a.name.localeCompare(b.name, 'en'))
 
@@ -117,7 +122,7 @@ const getOldGames = async () => {
     const current = findGameId(gameList, id)
     if (!current) return { id, name: id, unsupported: true }
     const { name, options } = gameList[current]
-    if (needsLogin(gameList[current])) return { id, name, unsupported: true }
+    if (getUnsupported(gameList[current])) return { id, name, unsupported: true }
     return { id, name, protocol: `${options.protocol}, ${id}` }
   })
 }

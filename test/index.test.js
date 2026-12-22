@@ -246,7 +246,7 @@ test('the form keeps the game types of old widgets', async () => {
 
 test('the form only has games that can be queried, but keeps saved ones', async () => {
   const [{ content: empty }] = await plugin.getWidgets([])
-  assert.doesNotMatch(empty, /value="(discord|palworld)"/)
+  assert.doesNotMatch(empty, /value="(discord|palworld|gta5am|geneshift)"/)
 
   areas = [{ location: 'sidebar', data: [widget({ type: 'palworld', host: 'h' }), widget({ type: 'minecraftpe', host: 'h' })] }]
   const [{ content }] = await plugin.getWidgets([])

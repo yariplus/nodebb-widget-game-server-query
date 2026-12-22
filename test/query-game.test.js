@@ -30,17 +30,38 @@ const query = (type, reply, data) => {
 test('servers are found in a list by host name and by IP address', async () => {
   const luanti = address => ({ list: [{ address, port: 30000, name: 'Listed', clients: 3, clients_max: 20 }] })
   const rage = host => [{ id: `${host}:22005`, servers: [{ id: `${host}:22005`, name: 'Listed', players: { amount: 5, max: 100 } }] }]
-  const altv = host => [{ address: `${host}:7788`, name: 'Listed', playersCount: 5, maxPlayersCount: 100 }]
 
   for (const host of ['play.test', ADDRESS]) {
     const minetest = await query('minetest', luanti(host))
     assert.equal(minetest.name, 'Listed')
     assert.equal(minetest.connect, 'play.test:30000')
     assert.equal((await query('gta5r', rage(host))).connect, 'play.test:22005')
-    assert.equal((await query('gta5am', altv(host))).connect, `altv://${host}:7788`)
   }
 
-  await assert.rejects(query('minetest', luanti('other.test')), { message: '[[game-server-query:no-answer]]' })
+  assert.equal((await query('minetest', luanti('PLAY.test'))).name, 'Listed')
+  await assert.rejects(query('minetest', luanti('other.test')), { message: '[[game-server-query:not-listed]]' })
+})
+
+test('Vintage Story servers are found in their list', async () => {
+  const requests = []
+  gamedig.protocols.vintagestorymaster.prototype.request = async (params) => {
+    requests.push(params)
+    return { data: [{ serverIP: 'Play.test:42420', serverName: 'Listed', players: '0', maxPlayers: '16', gameVersion: '1.21' }] }
+  }
+  const state = await queryGame(getServer({ type: 'vintagestory', host: 'play.test' }), gamedig)
+  assert.equal(state.name, 'Listed')
+  assert.equal(state.connect, 'play.test:42420')
+  assert.deepEqual([state.numplayers, state.maxplayers], [0, 16])
+  // The list answers got's own name with an error.
+  assert.ok(requests.every(({ headers }) => headers['user-agent'] === 'nodebb-widget-game-server-query'))
+})
+
+test('Hytale shows the port that players connect to', async () => {
+  const state = await query('hytale', { Server: { Name: 'Orbis', MaxPlayers: 100 } })
+  assert.equal(state.name, 'Orbis')
+  assert.equal(state.connect, 'play.test:5520')
+  // The server didn't say how many players there are.
+  assert.deepEqual([state.numplayers, state.maxplayers], ['?', 100])
 })
 
 test('games without a query port ignore the one in the widget', async () => {

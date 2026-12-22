@@ -1,6 +1,9 @@
 # NodeBB Widget Game-Server-Query
 
-Adds one widget, "Game Server Query", that shows the status of a game server. Queries are made with [GameDig](https://github.com/gamedig/node-gamedig), so most of the games it supports can be used. The form leaves out games that GameDig can only query with a login or token, because the widget has no fields for those: Discord, Farming Simulator, Hawakening, Palworld, SCP: Secret Laboratory, ShootMania and TrackMania.
+Adds one widget, "Game Server Query", that shows the status of a game server. Queries are made with [GameDig](https://github.com/gamedig/node-gamedig), so most of the games it supports can be used. The form leaves out games that can't be queried:
+
+- Discord, Farming Simulator, Hawakening, Palworld, SCP: Secret Laboratory, ShootMania and TrackMania need a login or token, and the widget has no fields for those.
+- alt:V, Geneshift and Mutant Factions are found through a public list of servers that no longer exists.
 
 Requires NodeBB 4.14 or later.
 
@@ -9,8 +12,8 @@ Requires NodeBB 4.14 or later.
 1. Install and activate the plugin, then rebuild and restart NodeBB.
 2. Go to Admin → Extend → Widgets and drag "Game Server Query" into a widget area.
 3. Pick the game type and enter the host. Port and query port are only needed when the server does not use the game's defaults.
-   - **Port** is the port players connect to. GameDig also tries the game's usual query port next to it. For a Minecraft server with an SRV record, leave it empty, like players do.
-   - **Query Port** is only needed if the server uses a separate port for queries, and not the one that is usual for its game. If it's set, only that port is queried. For TeamSpeak, this is the ServerQuery port. Some games don't have one and ignore it: ARK: Survival Ascended, BeamMP, Broke Protocol, Factorio, Geneshift, GTA V (alt:V and RageMP), Minetest, Mumble, Mutant Factions, Renegade X, Renown, Squad, The Isle Evrima and Vintage Story.
+   - **Port** is the port players connect to. The game's usual query port is tried too. For a Minecraft server with an SRV record, leave it empty, like players do.
+   - **Query Port** is only needed if the server doesn't use the game's usual query port, or doesn't show up with only the port. If it's set, only that port is queried. For TeamSpeak, this is the ServerQuery port. Some games don't have one and ignore it: ARK: Survival Ascended, BeamMP, Broke Protocol, Factorio, GTA V (RageMP), Minetest, Mumble, Renegade X, Renown, Squad, The Isle Evrima and Vintage Story.
 
 Most games are queried over UDP, which GameDig only sends over IPv4. For those the server needs an IPv4 address.
 

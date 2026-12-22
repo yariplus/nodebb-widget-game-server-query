@@ -8,15 +8,17 @@ const net = require('net')
 const text = value => Buffer.from(`${value}\0`)
 
 // Calls onPacket with each packet and a function that answers it.
-const udpServer = (onPacket, bindPort = 0) => new Promise((resolve) => {
+const udpServer = (onPacket, bindPort = 0) => new Promise((resolve, reject) => {
   const socket = dgram.createSocket('udp4')
+  socket.once('error', reject)
   socket.on('message', (message, { address, port }) => onPacket(message, reply => socket.send(reply, port, address)))
   socket.bind(bindPort, '127.0.0.1', () => resolve({ port: socket.address().port, close: () => socket.close() }))
 })
 
 // A Source server. It doesn't answer the first `drop` packets, and reports
-// `gamePort` as the port to connect to (its own port by default).
-const sourceServer = async ({ gamePort, drop = 0, players = Buffer.from([0]) } = {}) => {
+// `gamePort` as the port to connect to (its own port by default). It listens on
+// any free port unless `port` is set.
+const sourceServer = async ({ port = 0, gamePort, drop = 0, players = Buffer.from([0]) } = {}) => {
   const header = [255, 255, 255, 255]
   let received = 0
 
@@ -35,9 +37,16 @@ const sourceServer = async ({ gamePort, drop = 0, players = Buffer.from([0]) } =
     } else if (message[4] === 0x55) {
       answer(Buffer.concat([Buffer.from([...header, 0x44]), players]))
     }
-  })
+  }, port)
   return server
 }
+
+// A San Andreas Multiplayer server that only answers the first request.
+const sampServer = players => udpServer((message, answer) => {
+  if (message[10] !== 0x69) return
+  const field = value => Buffer.concat([Buffer.from([value.length, 0, 0, 0]), Buffer.from(value)])
+  answer(Buffer.concat([message.subarray(0, 11), Buffer.from([0, players, 0, 50, 0]), field('SA-MP server'), field('mode'), field('en')]))
+})
 
 // A FiveM server that only answers over UDP.
 const fivemServer = () => udpServer((message, answer) => answer(Buffer.from(
@@ -106,6 +115,7 @@ const minecraftQueryServer = (port, name) => udpServer((message, answer) => {
 
 module.exports = {
   sourceServer,
+  sampServer,
   fivemServer,
   teamspeak2Server,
   teamspeak3Server,
