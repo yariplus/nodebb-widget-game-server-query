@@ -123,6 +123,9 @@ test('shapeResult shows the address to connect to', () => {
   // IPv6 addresses need brackets.
   assert.equal(connect({ host: '::1', port: '7000' }, { connect: '::1:7878', queryPort: 7878 }, terraria), '[::1]:7000')
   assert.equal(connect({ host: '::1' }, { connect: '::1:28960', queryPort: 28960 }, quake), '[::1]:28960')
+  assert.equal(connect({ host: '::1' }, { connect: '::1:30000', queryPort: 7878 }, terraria), '[::1]:30000')
+  // Links and other hosts stay as they are.
+  assert.equal(connect({}, { connect: 'altv://10.0.0.1:7788', queryPort: 7788 }, quake), 'altv://10.0.0.1:7788')
 })
 
 test('shapeError keeps the message', () => {
