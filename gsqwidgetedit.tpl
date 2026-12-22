@@ -2,7 +2,7 @@
   <label class="form-label">{{tx("game-server-query:type")}}</label>
   <select class="form-select" name="type">
     {{{ each games }}}
-    <option value="{./id}">{./name} ({./protocol})</option>
+    <option value="{./id}">{./name} ({{{ if ./unsupported }}}{{tx("game-server-query:unsupported")}}{{{ else }}}{./protocol}{{{ end }}})</option>
     {{{ end }}}
   </select>
 </div>

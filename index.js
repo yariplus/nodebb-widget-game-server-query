@@ -9,7 +9,7 @@ const db = require.main.require('./src/database')
 const widgetAdmin = require.main.require('./src/widgets/admin')
 const { games: gameList } = require('gamedig')
 
-const { INTERVAL, getServer, getServers, readState } = require('./lib/servers')
+const { INTERVAL, findGameId, getServer, getServers, readState } = require('./lib/servers')
 // Used through the module, so the tests can replace queryServer.
 const query = require('./lib/query')
 const english = require('./languages/en-GB/game-server-query.json')
@@ -95,9 +95,31 @@ plugin.load = async (data) => {
   }
 }
 
+// Lists the game types that saved widgets use but GameDig no longer lists.
+// The form needs an option for each of them: without one the field is empty,
+// and saving the widgets page would remove the type from the widget.
+const getOldGames = async () => {
+  const types = new Set()
+  for (const area of await widgetAdmin.getAreas()) {
+    for (const widget of Array.isArray(area.data) ? area.data : []) {
+      const type = widget && widget.widget === 'gsq' && widget.data && widget.data.type
+      if (type && typeof type === 'string' && !Object.hasOwn(gameList, type)) types.add(type)
+    }
+  }
+
+  return [...types].map((id) => {
+    const current = findGameId(gameList, id)
+    if (!current) return { id, name: id, unsupported: true }
+    const { name, options } = gameList[current]
+    return { id, name, protocol: `${options.protocol}, ${id}` }
+  })
+}
+
 plugin.getWidgets = async (widgets) => {
   try {
-    const content = await app.renderAsync('gsqwidgetedit', { games })
+    const allGames = [...games, ...await getOldGames()]
+      .sort((a, b) => a.name.localeCompare(b.name, 'en'))
+    const content = await app.renderAsync('gsqwidgetedit', { games: allGames })
 
     widgets.push({
       widget: 'gsq',

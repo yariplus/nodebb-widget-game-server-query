@@ -63,6 +63,14 @@ test('a query runs in a child process and returns the stored JSON', async () => 
   assert.ok(state.queriedAt > 0)
 })
 
+test('games that GameDig renamed can still be queried by their old id', async () => {
+  const old = await queryServer({ type: 'tf2', host: '127.0.0.1', port: '', port_query: '1' })
+  assert.match(old.failure, /Failed all 1 attempts/)
+
+  const unknown = await queryServer({ type: 'nosuchgame', host: '127.0.0.1', port: '', port_query: '1' })
+  assert.match(unknown.failure, /Invalid game: nosuchgame/)
+})
+
 test('redirects are not followed', async () => {
   const { result, failure } = await query(ports.redirect)
 

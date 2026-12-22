@@ -12,6 +12,8 @@ Requires NodeBB 4.14 or later.
    - **Port** is the port players connect to. GameDig also tries the game's usual query port next to it.
    - **Query Port** is only needed if the server uses a separate port for queries. If it's set, only that port is queried. For TeamSpeak 3, this is the ServerQuery port.
 
+GameDig 5 renamed many games. Widgets saved with version 1.1 of this plugin keep working with the old names.
+
 One NodeBB process queries the servers once a minute, and the widget shows the latest result. A server that could not be reached, or whose last result is more than five minutes old, shows as "Server offline".
 
 Each query runs in its own short-lived Node.js process, up to four at a time. A game server's reply is read there, not in NodeBB, so a server that sends far too much data or never finishes can't slow down or crash the forum: the query process is stopped if it uses more than 128 MB of memory or runs for more than 30 seconds, and the widget shows the server as offline. Query processes don't follow HTTP redirects, so a game server can't send the forum's request to some other address.
