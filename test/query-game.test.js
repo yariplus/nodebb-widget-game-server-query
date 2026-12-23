@@ -105,19 +105,26 @@ test('a Factorio server that is not in the list says so', async () => {
   await assert.rejects(queryGame(getServer({ type: 'factorio', host: 'play.test' }), gamedig), { message: '[[game-server-query:not-listed]]' })
 })
 
-test('the query port is tried for games where GameDig has only that one', async () => {
+test('the usual query port is tried for games where GameDig has only that one, or an offset', async () => {
   // Stands in for the usual query port of Icarus, 27015.
   const server = await sourceServer({ gamePort: 17777 })
   const { options } = gamedig.games.icarus
   const { port } = options
   options.port = server.port
+  // DayZ servers often keep 27016. GameDig has only the distance to the default port.
+  const dayz = gamedig.games.dayz.options
+  const { port_query_offset } = dayz
+  dayz.port_query_offset = server.port - dayz.port
   try {
+    const custom = await queryGame(getServer({ type: 'dayz', host: '127.0.0.1', port: '17777' }), gamedig)
+    assert.equal(custom.connect, '127.0.0.1:17777')
     const state = await queryGame(getServer({ type: 'icarus', host: '127.0.0.1', port: '17777' }), gamedig)
     assert.equal(state.name, 'Source server')
     assert.equal(state.connect, '127.0.0.1:17777')
     await assert.rejects(queryGame(getServer({ type: 'icarus', host: '127.0.0.1', port: '17778' }), gamedig), { message: '[[game-server-query:no-answer]]' })
   } finally {
     options.port = port
+    dayz.port_query_offset = port_query_offset
     server.close()
   }
 })

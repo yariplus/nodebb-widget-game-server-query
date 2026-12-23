@@ -46,30 +46,22 @@ test('fixGames corrects the games that GameDig has', () => {
   servers.fixGames({})
 })
 
-test('the usual ports of a game are tried when the widget has none', () => {
+test('the usual ports of a game are tried first when the widget has none', () => {
   const list = structuredClone(games)
   servers.fixGames(list)
   // The ports that GameDig tries for a widget without ports, see lib/QueryRunner.js.
   const tried = (type) => {
     const { port, port_query, port_query_offset } = list[type].options
-    return [...[port_query_offset || 0].flat().map(offset => port + offset), port_query].filter(Boolean)
+    return [...[port_query_offset || 0].flat().map(offset => port + offset), port_query, port].filter(Boolean)
   }
 
+  assert.equal(tried('hytale')[0], 5523)
+  assert.deepEqual(tried('rust'), [28017, 28016, 28015])
   assert.ok(tried('assettocorsa').includes(8081))
-  assert.ok(tried('hytale').includes(5523))
-  assert.ok(tried('insurgencysandstorm').includes(27131))
-  assert.ok(tried('rust').includes(28016))
-  assert.ok(tried('rust').includes(28017))
-  assert.ok(tried('spaceengineers').includes(27016))
-  assert.ok(tried('vrising').includes(9877))
-  // Widgets that worked with GameDig's own ports still do.
-  for (const type of ['assettocorsa', 'insurgencysandstorm', 'rust', 'spaceengineers', 'vrising']) {
-    const { port, port_query_offset } = games[type].options
-    assert.equal(list[type].options.port, port)
-    for (const offset of [port_query_offset || 0].flat()) {
-      assert.ok(tried(type).includes(port + offset) || !port_query_offset, type)
-    }
-  }
+  // Widgets that worked with GameDig's ports for these still do.
+  assert.deepEqual(tried('insurgencysandstorm'), [27131, 27103, 27016, 27102])
+  assert.deepEqual(tried('spaceengineers'), [27016, 27015, 27016])
+  assert.deepEqual(tried('vrising'), [9877, 9891, 27016, 9876])
 })
 
 test('getServer trims settings and adds a key', () => {

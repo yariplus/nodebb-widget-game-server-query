@@ -264,6 +264,11 @@ test('older Quake games show their map, password and names without color codes',
   assert.deepEqual(arena.players.map(player => player.name), ['Bob'])
 })
 
+test('Call of Duty shows its version', async () => {
+  const state = await queryState('cod4mw', '127.0.0.1', await start('quakeServer', { sv_hostname: 'CoD4', shortversion: '1.7' }))
+  assert.deepEqual([state.name, state.version], ['CoD4', '1.7'])
+})
+
 test('the password is true or false', async () => {
   const passwords = async (type, name, ...lists) => Promise.all(lists.map(async list =>
     (await queryState(type, '127.0.0.1', '', await start(name, ...list))).password))
@@ -380,6 +385,7 @@ test('a server for both Minecraft editions shows the one that was picked', async
   const [java, bedrock] = await Promise.all(['minecraft', 'mbe'].map(type => queryState(type, '127.0.0.1', '', port)))
   assert.deepEqual([java.name, java.numplayers, java.maxplayers], ['Minecraft server', 3, 20])
   assert.deepEqual([bedrock.name, bedrock.numplayers, bedrock.maxplayers], ['Bedrock server', 5, 30])
+  assert.equal(bedrock.map, 'World')
 })
 
 test('a Minecraft status that ends in a packet of its own is read', async () => {

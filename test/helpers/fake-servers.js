@@ -149,7 +149,7 @@ const minecraftQueryServer = (port, name, encoding = 'latin1') => udpServer((mes
 // A Bedrock Edition server, or a Java Edition server with Geyser.
 const bedrockServer = (port, name) => udpServer((message, answer) => {
   if (message[0] !== 1) return
-  const status = Buffer.from(`MCPE;${name};800;1.21.80;5;30;1;World;Survival`)
+  const status = Buffer.from(`MCPE;${name};800;1.21.80;5;30;1;\u00a7bWorld;Survival`)
   const length = Buffer.from([status.length >> 8, status.length & 255])
   answer(Buffer.concat([Buffer.from([0x1c]), message.subarray(1, 9), Buffer.alloc(8), message.subarray(9, 25), length, status]))
 }, port)
