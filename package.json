@@ -13,6 +13,7 @@
     "!**/.*"
   ],
   "scripts": {
+    "prepare": "node .github/fix-bundle.js",
     "lint": "eslint .",
     "test": "node --test test/*.test.js"
   },
@@ -30,6 +31,12 @@
   "license": "MIT",
   "dependencies": {
     "gamedig": "^5.3.3"
+  },
+  "bundleDependencies": [
+    "gamedig"
+  ],
+  "overrides": {
+    "fast-xml-parser": "^5.12.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
