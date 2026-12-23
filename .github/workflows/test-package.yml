@@ -74,6 +74,11 @@ jobs:
           cp install/package.json package.json
           npm install --omit=dev --no-audit --no-fund
 
+      # GameDig is bundled in the package, so it has to be installed to pack it.
+      - name: Install the plugin's dependencies
+        working-directory: plugin
+        run: npm install --no-audit --no-fund
+
       - name: Install a browser
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright
