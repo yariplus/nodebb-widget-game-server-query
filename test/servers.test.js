@@ -61,6 +61,7 @@ test('the usual ports of a game are tried first when the widget has none', () =>
   // Widgets that worked with GameDig's ports for these still do.
   assert.deepEqual(tried('insurgencysandstorm'), [27131, 27103, 27016, 27102])
   assert.deepEqual(tried('spaceengineers'), [27016, 27015, 27016])
+  assert.deepEqual(tried('unturned'), [27015, 27016, 27015])
   assert.deepEqual(tried('vrising'), [9877, 9891, 27016, 9876])
 })
 
@@ -185,8 +186,9 @@ test('shapeResult shows the address to connect to', () => {
   assert.equal(connect({ host: '::1' }, { connect: '::1:30000', queryPort: 7878 }, terraria), '[::1]:30000')
   // The host that the server reports can be one that only works on its own network.
   assert.equal(connect({}, { connect: '10.0.0.5:25200', queryPort: 47200 }, quake), 'h:25200')
-  // Links stay as they are.
-  assert.equal(connect({}, { connect: 'altv://10.0.0.1:7788', queryPort: 7788 }, quake), 'altv://10.0.0.1:7788')
+  // Any other text that it sends is not shown.
+  assert.equal(connect({}, { connect: 'h:://evil.test/long text', queryPort: 7788 }, quake), 'h')
+  assert.equal(connect({ host: '::1' }, { connect: '::1:[object Object]', queryPort: 7788 }, quake), '[::1]')
   // Some games have no default port.
   assert.equal(connect({}, { connect: 'h:undefined', queryPort: undefined }, { options: { protocol: 'renown' } }), 'h')
 })

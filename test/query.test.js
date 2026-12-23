@@ -221,6 +221,15 @@ test('Rust servers are found one or two ports above their own', async () => {
   }
 })
 
+test('Unturned shows the port that players enter', async () => {
+  // The two servers report the port of the game and their own port.
+  for (const next of [1, 0]) {
+    const server = await fake.sourceServer({ reported: port => port + next })
+    servers.push(server)
+    assert.equal((await queryState('unturned', '127.0.0.1', '', server.port)).connect, `127.0.0.1:${server.port}`)
+  }
+})
+
 test('players without a name are not listed', async () => {
   const player = name => Buffer.concat([Buffer.from(`\0${name}\0`), Buffer.alloc(8, 1)])
   const players = Buffer.concat([Buffer.from([3]), player(''), player('Ann'), player(' ')])

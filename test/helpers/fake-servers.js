@@ -16,9 +16,9 @@ const udpServer = (onPacket, bindPort = 0) => new Promise((resolve, reject) => {
 })
 
 // A Source server. It doesn't answer the first `drop` packets, and reports
-// `gamePort` as the port to connect to (its own port by default). It listens on
-// any free port unless `port` is set.
-const sourceServer = async ({ port = 0, gamePort, drop = 0, players = Buffer.from([0]) } = {}) => {
+// `gamePort` as the port to connect to (its own port by default, or what `reported`
+// makes of that). It listens on any free port unless `port` is set.
+const sourceServer = async ({ port = 0, gamePort, reported: change = own => own, drop = 0, players = Buffer.from([0]) } = {}) => {
   const header = [255, 255, 255, 255]
   let received = 0
 
@@ -28,7 +28,7 @@ const sourceServer = async ({ port = 0, gamePort, drop = 0, players = Buffer.fro
 
     if (message[4] === 0x54) {
       const reported = Buffer.alloc(2)
-      reported.writeUInt16LE(gamePort || server.port)
+      reported.writeUInt16LE(gamePort || change(server.port))
       answer(Buffer.concat([
         Buffer.from([...header, 0x49, 17]),
         text('Source server'), text('ctf_2fort'), text('tf'), text('Team Fortress'),
