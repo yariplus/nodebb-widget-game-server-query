@@ -253,6 +253,17 @@ test('Xonotic and Nexuiz show names without color codes', async () => {
   }
 })
 
+test('older Quake games show their map, password and names without color codes', async () => {
+  const quake = await start('quakeServer', { hostname: 'QW', map: 'dm4', needpass: 3 }, ['1 5 10 30 "Ann" "base" 4 4'], 'n')
+  const state = await queryState('quake', '127.0.0.1', quake)
+  assert.deepEqual([state.name, state.map, state.password], ['QW', 'dm4', true])
+
+  const alien = await start('quakeServer', { hostname: '^5Arena', mapname: 'dm-dynamo', needpass: 2 }, ['5 20 "^1Bob"'], 'print\n')
+  const arena = await queryState('alienarena', '127.0.0.1', alien)
+  assert.deepEqual([arena.name, arena.map, arena.password], ['Arena', 'dm-dynamo', false])
+  assert.deepEqual(arena.players.map(player => player.name), ['Bob'])
+})
+
 test('the password is true or false', async () => {
   const passwords = async (type, name, ...lists) => Promise.all(lists.map(async list =>
     (await queryState(type, '127.0.0.1', '', await start(name, ...list))).password))
@@ -387,10 +398,15 @@ test('a Minecraft server found by its query port shows the port to connect to', 
   assert.deepEqual([both.numplayers, both.maxplayers], [3, 20])
   assert.equal(both.connect, `127.0.0.1:${port}`)
 
-  const queryOnly = await queryState('minecraft', '127.0.0.1', '', await start('minecraftQueryServer', 0, 'Query'))
-  assert.equal(queryOnly.name, 'Query')
+  const queryOnly = await queryState('minecraft', '127.0.0.1', '', await start('minecraftQueryServer', 0, '\u00a76\u00a7lCaf\u00e9'))
+  assert.equal(queryOnly.name, 'Caf\u00e9')
+  assert.deepEqual([queryOnly.map, queryOnly.version], ['world', '1.21'])
   assert.deepEqual([queryOnly.numplayers, queryOnly.maxplayers], [7, 50])
   assert.equal(queryOnly.connect, '127.0.0.1:25570')
+
+  // PocketMine sends UTF-8.
+  const pocketMine = await start('minecraftQueryServer', 0, '\u00a76Caf\u00e9 \u2605', 'utf8')
+  assert.equal((await queryState('mbe', '127.0.0.1', '', pocketMine)).name, 'Caf\u00e9 \u2605')
 })
 
 test('a host with IPv6 and IPv4 addresses is queried over IPv4', async () => {

@@ -41,9 +41,10 @@ const sourceServer = async ({ port = 0, gamePort, drop = 0, players = Buffer.fro
   return server
 }
 
-// A server of a game based on Quake 3. `players` are the lines of its player list.
-const quakeServer = (info, players = []) => udpServer((message, answer) => answer(Buffer.concat([
-  Buffer.from('\xff\xff\xff\xffstatusResponse\n', 'latin1'),
+// A server of a game based on Quake 3, or on an older one with another `header`.
+// `players` are the lines of its player list.
+const quakeServer = (info, players = [], header = 'statusResponse\n') => udpServer((message, answer) => answer(Buffer.concat([
+  Buffer.from(`\xff\xff\xff\xff${header}`, 'latin1'),
   Buffer.from([Object.entries(info).map(entry => `\\${entry.join('\\')}`).join(''), ...players, ''].join('\n')),
 ])))
 
@@ -132,15 +133,15 @@ const minecraftServer = ({ players = { max: 20, online: 3 }, description = 'Mine
 }
 
 // The other status protocol of a Minecraft server, on UDP (enable-query).
-const minecraftQueryServer = (port, name) => udpServer((message, answer) => {
+const minecraftQueryServer = (port, name, encoding = 'latin1') => udpServer((message, answer) => {
   const id = message.subarray(3, 7)
   if (message[2] === 9) {
     answer(Buffer.concat([Buffer.from([9]), id, text('0')]))
   } else {
-    const values = { hostname: name, numplayers: 7, maxplayers: 50, hostport: 25570 }
+    const values = { hostname: name, version: '1.21', map: 'world', numplayers: 7, maxplayers: 50, hostport: 25570 }
     answer(Buffer.concat([
       Buffer.from([0]), id, Buffer.from('splitnum\0\x80\0', 'latin1'),
-      ...Object.entries(values).flatMap(entry => entry.map(text)), Buffer.from([0]),
+      Buffer.from(`${Object.entries(values).flat().join('\0')}\0\0`, encoding),
     ]))
   }
 }, port)
