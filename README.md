@@ -10,10 +10,11 @@ Requires NodeBB 4.14 or later.
 ## Setup
 
 1. Install and activate the plugin, then rebuild and restart NodeBB.
-2. Go to Admin → Extend → Widgets and drag "Game Server Query" into a widget area.
+2. Go to Admin → Extend → Widgets, choose "Game Server Query" in the list of available widgets, and drag it into a widget area.
 3. Pick the game type and enter the host. Port and query port are only needed when the server does not use the game's defaults.
    - **Port** is the port players connect to. The game's usual query port is tried too. For a Minecraft server with an SRV record, leave it empty, like players do.
    - **Query Port** is only needed if the server doesn't use the game's usual query port, or doesn't show up with only the port. If it's set, only that port is queried. For TeamSpeak, this is the ServerQuery port. Some games don't have one and ignore it: ARK: Survival Ascended, BeamMP, Broke Protocol, Factorio, GTA V (RageMP), Minetest, Mumble, Renegade X, Renown, Squad, The Isle Evrima and Vintage Story.
+4. Save the changes. The first result appears within a minute; until then the widget shows "Server offline".
 
 Most games are queried over UDP, which GameDig only sends over IPv4. For those the server needs an IPv4 address.
 
@@ -39,7 +40,7 @@ Players: {numplayers}/{maxplayers}
 </div>
 ```
 
-When the server is offline, only `{name}`, `{message}`, `error` and `queriedAt` have a value.
+When the server is offline, only `{name}`, `{message}`, `error` and, once it has been queried, `queriedAt` have a value.
 
 A custom template is parsed with [benchpressjs](https://github.com/benchpressjs/benchpressjs) and gets the GameDig result as its data. Commonly used values:
 
@@ -50,7 +51,7 @@ A custom template is parsed with [benchpressjs](https://github.com/benchpressjs/
 | `{numplayers}` / `{maxplayers}` | Player counts, or "?" when the server hides them or has no limit |
 | `{connect}` | Address to connect to, usually with the port |
 | `{ping}` | Query round trip in milliseconds, or "?" for games where GameDig doesn't measure it |
-| `password` | True when the server says that it needs a password |
+| `password` | True when the server says that it needs a password. Not every game does. |
 | `{version}` | Server version, when the game reports one |
 | `players` | List of players, each with a `name`. Some games send only part of it, no names or nothing, so use `{numplayers}` for the count. |
 | `error` | True when the server is offline or the query failed |
@@ -75,7 +76,7 @@ The host has to be a plain host name or IP address. If it contains a port, path 
 
 ## Translations
 
-The default template and the widget form use the strings in `languages/en-GB/game-server-query.json`. To translate them, add the same file under another language folder, for example `languages/de/game-server-query.json`, then rebuild and restart NodeBB. In a custom template, `{message}` is already translated.
+The default template and the widget form use the strings in `languages/en-GB/game-server-query.json`. To translate them, add the same file under another language folder, for example `languages/de/game-server-query.json`, then rebuild and restart NodeBB. An update of the plugin removes the file, so keep a copy, or open a pull request to add it for everyone. In a custom template, `{message}` is already translated.
 
 ## Development
 

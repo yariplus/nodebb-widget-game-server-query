@@ -66,8 +66,14 @@ const unrealServer = (rules, answers = 3) => udpServer((message, answer) => {
   answer(Buffer.concat([Buffer.from([0x80, 0, 0, 0, kind]), ...body]))
 })
 
-// A San Andreas Multiplayer server that only answers the first request.
-const sampServer = players => udpServer((message, answer) => {
+// A San Andreas Multiplayer server that only answers the first request, or also the
+// one for its rules.
+const sampServer = (players, rules) => udpServer((message, answer) => {
+  if (message[10] === 0x72 && rules) {
+    const short = value => Buffer.from([value.length, ...Buffer.from(value)])
+    const entries = Object.entries(rules)
+    answer(Buffer.concat([message.subarray(0, 11), Buffer.from([entries.length, 0]), ...entries.flat().map(short)]))
+  }
   if (message[10] !== 0x69) return
   const field = value => Buffer.concat([Buffer.from([value.length, 0, 0, 0]), Buffer.from(value)])
   answer(Buffer.concat([message.subarray(0, 11), Buffer.from([0, players, 0, 50, 0]), field('SA-MP server'), field('mode'), field('en')]))
@@ -97,7 +103,7 @@ const teamspeak2Server = () => {
 const teamspeak3Server = ({ list = true } = {}) => {
   const replies = {
     use: 'TS3\n\rWelcome',
-    serverinfo: 'virtualserver_name=A\\p\\sB virtualserver_maxclients=32 virtualserver_clientsonline=2 virtualserver_queryclientsonline=1',
+    serverinfo: 'virtualserver_name=A\\p\\sB virtualserver_flag_password=1 virtualserver_maxclients=32 virtualserver_clientsonline=2 virtualserver_queryclientsonline=1',
     clientlist: list ? 'client_nickname=B\\po\\pb client_type=0|client_nickname=query client_type=1' : '',
     channellist: 'cid=1',
   }

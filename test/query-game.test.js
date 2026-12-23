@@ -122,17 +122,20 @@ test('the query port is tried for games where GameDig has only that one', async 
   }
 })
 
-test('Unreal Tournament 3 has its own field for the password', async () => {
-  const { prototype } = gamedig.protocols.gamespy3
-  const { run } = prototype
-  try {
-    for (const s7 of [0, 1]) {
-      prototype.run = async (state) => { state.raw = { s7 } }
-      const state = await queryGame(getServer({ type: 'unrealtournament3', host: 'play.test' }), gamedig)
-      assert.equal(state.password, s7 === 1)
+test('Unreal Tournament 3 and Call of Duty have their own field for the password', async () => {
+  // Each of them extends the protocol that is replaced here.
+  for (const [type, base, field] of [['unrealtournament3', 'gamespy3', 's7'], ['cod4mw', 'quake2', 'pswrd']]) {
+    const { prototype } = gamedig.protocols[base]
+    const { run } = prototype
+    try {
+      for (const value of [0, 1]) {
+        prototype.run = async (state) => { state.raw = { [field]: String(value) } }
+        const state = await queryGame(getServer({ type, host: 'play.test' }), gamedig)
+        assert.equal(state.password, value === 1, type)
+      }
+    } finally {
+      prototype.run = run
     }
-  } finally {
-    prototype.run = run
   }
 })
 
@@ -141,10 +144,10 @@ test('the time is unknown when GameDig does not measure it', async () => {
   assert.equal(hytale.ping, '?')
 })
 
-test('text that is not text is left out', async () => {
-  const state = await query('hytale', { Server: { Name: 'Orbis' }, Universe: { DefaultWorld: { toString: 1 } }, Players: [{ Name: ['x'] }, { Name: 7 }] })
+test('text that is not text is left out, and long text is cut off', async () => {
+  const state = await query('hytale', { Server: { Name: 'Orbis' }, Universe: { DefaultWorld: { toString: 1 } }, Players: [{ Name: ['x'] }, { Name: 7 }, { Name: 'x'.repeat(5000) }] })
   assert.equal(state.map, '')
-  assert.deepEqual(state.players.map(player => player.name), ['7'])
+  assert.deepEqual(state.players.map(player => player.name), ['7', 'x'.repeat(512)])
 })
 
 test('IPv6 addresses are in brackets in web requests', async () => {
@@ -165,6 +168,13 @@ test('IPv6 addresses are in brackets in web requests', async () => {
     core.request = request
   }
   assert.deepEqual(urls, ['http://[2001:db8::1]:7000/frontpage', 'http://[2001:db8::1]:7000/v2/server/status'])
+})
+
+test('Terraria shows the world, version and password', async () => {
+  const server = { status: '200', name: 'TShock', world: 'Forest', serverversion: 'v1.4.4.9', serverpassword: true, players: [], playercount: 0, maxplayers: 8 }
+  const state = await query('terrariatshock', server)
+  assert.deepEqual([state.map, state.version, state.password], ['Forest', 'v1.4.4.9', true])
+  assert.deepEqual([state.numplayers, state.maxplayers], [0, 8])
 })
 
 test('a game that needs a port says so', async () => {

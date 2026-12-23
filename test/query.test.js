@@ -276,6 +276,8 @@ test('a server that does not answer every request is online', async () => {
   const samp = await queryState('gtasam', '127.0.0.1', await start('sampServer', 0))
   assert.equal(samp.name, 'SA-MP server')
   assert.deepEqual([samp.numplayers, samp.maxplayers], [0, 50])
+  const rules = await queryState('gtasam', '127.0.0.1', await start('sampServer', 0, { mapname: 'San Andreas', version: '0.3.7' }))
+  assert.deepEqual([rules.map, rules.version], ['San Andreas', '0.3.7'])
 })
 
 test('TeamSpeak 2 is queried on its query port', async () => {
@@ -289,6 +291,7 @@ test('TeamSpeak 2 is queried on its query port', async () => {
 test('TeamSpeak 3 does not count the query as a player', async () => {
   const state = await queryState('teamspeak3', '127.0.0.1', '', await start('teamspeak3Server'))
   assert.equal(state.name, 'A| B')
+  assert.equal(state.password, true)
   assert.deepEqual(state.players.map(player => player.name), ['B|o|b'])
   assert.deepEqual([state.numplayers, state.maxplayers], [1, 32])
   assert.equal(state.connect, '127.0.0.1:9987')

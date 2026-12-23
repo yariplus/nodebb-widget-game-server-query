@@ -154,6 +154,13 @@ test('cleanName joins lines with a space and keeps the rest', () => {
   assert.equal(servers.cleanName(`${'x'.repeat(servers.MAX_TEXT - 1)}\u{1F600}`), 'x'.repeat(servers.MAX_TEXT - 1))
 })
 
+test('cleanName is fast on a name full of spaces', () => {
+  const start = process.cpuUsage()
+  assert.equal(servers.cleanName(`A${' '.repeat(1000000)}B`).length, servers.MAX_TEXT)
+  assert.equal(servers.cleanName(`A${' '.repeat(1000000)}\nB`), 'A B')
+  assert.ok(process.cpuUsage(start).user < 1000000)
+})
+
 test('shapeResult adds queriedAt and cleans the name', () => {
   const server = servers.getServer({ type: 'terrariatshock', host: 'h' })
   const result = servers.shapeResult(server, { name: 'A\nB', numplayers: 1, connect: 'h:7777' }, terraria, 123)
