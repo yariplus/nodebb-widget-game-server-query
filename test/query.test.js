@@ -128,6 +128,14 @@ test('buffers count towards the memory limit too', async () => {
   assert.match(failure, /too much memory/)
 })
 
+test('a server cannot write control characters to the log', async () => {
+  const status = `HTTP/1.1 500 \u001b[31mFake\tline ${'x'.repeat(5000)}\r\ncontent-length: 0\r\n\r\n`
+  const { failure } = await query(await start('tcpServer', socket => socket.end(status)))
+  assert.match(failure, /500/)
+  assert.doesNotMatch(failure, /\p{Cc}/u)
+  assert.ok(failure.length <= 300)
+})
+
 test('a query that takes too long is stopped', async () => {
   const started = Date.now()
   const { result, failure } = await query(ports.silent, { deadline: 300 })
@@ -204,6 +212,86 @@ test('the usual query port is tried for a server on another port', async () => {
   assert.equal(other.message, '[[game-server-query:no-answer]]')
 })
 
+test('Rust and Sandstorm servers are found on their usual query port, but not the ones next to them', async () => {
+  await Promise.all([['rust', 1], ['rust', 2], ['insurgencysandstorm', 29]].map(async ([type, offset]) => {
+    const own = await start('sourceServer', { reported: port => port - offset })
+    const state = await queryState(type, '127.0.0.1', own - offset)
+    assert.equal(state.name, 'Source server', type)
+    assert.equal(state.connect, `127.0.0.1:${own - offset}`)
+
+    const neighbour = await start('sourceServer', { gamePort: 28100 })
+    assert.equal((await queryState(type, '127.0.0.1', neighbour - offset)).message, '[[game-server-query:no-answer]]')
+  }))
+})
+
+test('Unturned shows the port that players enter', async () => {
+  // The two servers report the port of the game and their own port.
+  for (const next of [1, 0]) {
+    const server = await fake.sourceServer({ reported: port => port + next })
+    servers.push(server)
+    assert.equal((await queryState('unturned', '127.0.0.1', '', server.port)).connect, `127.0.0.1:${server.port}`)
+  }
+})
+
+test('players without a name are not listed', async () => {
+  const player = name => Buffer.concat([Buffer.from(`\0${name}\0`), Buffer.alloc(8, 1)])
+  const players = Buffer.concat([Buffer.from([3]), player(''), player('Ann'), player(' ')])
+  const state = await queryState('counterstrike2', '127.0.0.1', await start('sourceServer', { players }))
+  assert.deepEqual(state.players.map(({ name }) => name), ['Ann'])
+  assert.equal(state.numplayers, 3)
+})
+
+test('FiveM names have no color codes', async () => {
+  const port = await listen((req, res) => json(res, req.url === '/players.json' ? [{ name: '^1Ann', ping: 20 }] : { version: 7 }))
+  await start('fivemServer', port)
+  const state = await queryState('gta5f', '127.0.0.1', port)
+  assert.equal(state.name, 'Red City')
+  assert.deepEqual(state.players.map(player => player.name), ['Ann'])
+})
+
+test('Xonotic and Nexuiz show names without color codes', async () => {
+  const info = { hostname: '^xF80Pok\u00f3j ^7\u2605 CTF^^', sv_maxclients: 16, mapname: 'dance' }
+  const teams = await start('quakeServer', info, ['3 45 1 "^1Red ^xF0FAnn"', '5 60 2 "^xf80J\u00fcrgen"', '0 0 1 "[BOT]Eureka"', '4 30 1 ""'])
+  const noTeams = await start('quakeServer', info, ['3 45 "^1Red ^xF0FAnn"', '5 60 "123"'])
+
+  for (const type of ['xonotic', 'nexuiz']) {
+    const team = await queryState(type, '127.0.0.1', teams)
+    assert.equal(team.name, 'Pok\u00f3j \u2605 CTF^')
+    assert.deepEqual(team.players.map(player => player.name), ['Red Ann', 'J\u00fcrgen'])
+    assert.deepEqual(team.bots.map(player => player.name), ['[BOT]Eureka'])
+
+    const alone = await queryState(type, '127.0.0.1', noTeams)
+    assert.deepEqual(alone.players.map(player => player.name), ['Red Ann', '123'])
+  }
+})
+
+test('older Quake games show their map, password and names without color codes', async () => {
+  const quake = await start('quakeServer', { hostname: 'QW', map: 'dm4', needpass: 3 }, ['1 5 10 30 "Ann" "base" 4 4'], 'n')
+  const state = await queryState('quake', '127.0.0.1', quake)
+  assert.deepEqual([state.name, state.map, state.password], ['QW', 'dm4', true])
+
+  const hexen = await start('quakeServer', { hostname: 'Hexen', map: 'demo1', needpass: 1 }, [], '\xffn')
+  const hexenState = await queryState('hexen2', '127.0.0.1', '', hexen)
+  assert.deepEqual([hexenState.name, hexenState.map, hexenState.password], ['Hexen', 'demo1', true])
+
+  const alien = await start('quakeServer', { hostname: '^5Arena', mapname: 'dm-dynamo', needpass: 2 }, ['5 20 "^1Bob"'], 'print\n')
+  const arena = await queryState('alienarena', '127.0.0.1', alien)
+  assert.deepEqual([arena.name, arena.map, arena.password], ['Arena', 'dm-dynamo', false])
+  assert.deepEqual(arena.players.map(player => player.name), ['Bob'])
+})
+
+test('Call of Duty shows its version', async () => {
+  const state = await queryState('cod4mw', '127.0.0.1', await start('quakeServer', { sv_hostname: 'CoD4', shortversion: '1.7' }))
+  assert.deepEqual([state.name, state.version], ['CoD4', '1.7'])
+})
+
+test('the password is true or false', async () => {
+  const passwords = async (type, name, ...lists) => Promise.all(lists.map(async list =>
+    (await queryState(type, '127.0.0.1', '', await start(name, ...list))).password))
+  assert.deepEqual(await passwords('q3a', 'quakeServer', [{ g_needpass: 0 }], [{ g_needpass: 1 }], [{}]), [false, true, false])
+  assert.deepEqual(await passwords('unrealtournament2004', 'unrealServer', [{}], [{ GamePassword: 'True' }], [{}, 1]), [false, true, false])
+})
+
 test('a server that does not answer every request is online', async () => {
   const fivem = await queryState('gta5f', '127.0.0.1', await start('fivemServer'))
   assert.equal(fivem.name, 'Red City')
@@ -214,9 +302,14 @@ test('a server that does not answer every request is online', async () => {
   assert.equal(source.name, 'Source server')
   assert.deepEqual([source.numplayers, source.maxplayers], [3, 24])
 
+  const gamespy = await queryState('unrealtournament', '127.0.0.1', '', await start('gamespyServer'))
+  assert.deepEqual([gamespy.name, gamespy.numplayers, gamespy.maxplayers], ['UT server', 12, 16])
+
   const samp = await queryState('gtasam', '127.0.0.1', await start('sampServer', 0))
   assert.equal(samp.name, 'SA-MP server')
   assert.deepEqual([samp.numplayers, samp.maxplayers], [0, 50])
+  const rules = await queryState('gtasam', '127.0.0.1', await start('sampServer', 0, { mapname: 'San Andreas', version: '0.3.7' }))
+  assert.deepEqual([rules.map, rules.version], ['San Andreas', '0.3.7'])
 })
 
 test('TeamSpeak 2 is queried on its query port', async () => {
@@ -230,9 +323,13 @@ test('TeamSpeak 2 is queried on its query port', async () => {
 test('TeamSpeak 3 does not count the query as a player', async () => {
   const state = await queryState('teamspeak3', '127.0.0.1', '', await start('teamspeak3Server'))
   assert.equal(state.name, 'A| B')
+  assert.equal(state.password, true)
   assert.deepEqual(state.players.map(player => player.name), ['B|o|b'])
   assert.deepEqual([state.numplayers, state.maxplayers], [1, 32])
   assert.equal(state.connect, '127.0.0.1:9987')
+
+  const noList = await queryState('teamspeak3', '127.0.0.1', '', await start('teamspeak3Server', { list: false }))
+  assert.equal(noList.numplayers, 1)
 })
 
 test('a server without a name or player limit shows its host and a question mark', async () => {
@@ -257,6 +354,18 @@ test('Minecraft servers are found through their SRV record', async () => {
     assert.equal(defaultPort.name, 'Minecraft server')
     assert.equal(defaultPort.connect, 'srv.test:25565')
     assert.equal(ownPort.connect, `plain.test:${port}`)
+
+    // Like in the game, the record is for players who don't enter a port. A query
+    // port belongs to the server it points to.
+    const [otherPort, queryPort] = await Promise.all([
+      queryState('minecraft', 'srv.test', port),
+      queryState('minecraft', 'srv.test', '', await start('minecraftServer', { description: 'Query port' })),
+    ])
+    assert.equal(otherPort.message, '[[game-server-query:no-answer]]')
+    // A record without a server must not lead to one on this machine.
+    assert.equal((await queryState('minecraft', 'none.test')).message, '[[game-server-query:no-answer]]')
+    assert.equal(queryPort.name, 'Query port')
+    assert.equal(queryPort.connect, 'srv.test')
   })
 })
 
@@ -279,6 +388,24 @@ test('every kind of Minecraft server name is read', async () => {
   assert.deepEqual(states.map(state => state.name), ['Green line', 'Green line', 'Green line'])
 })
 
+test('Minecraft color codes are not shown', async () => {
+  const sample = [{ name: '\u00a76Vote \u00a7aat', id: '0' }, { name: '\u00a77', id: '0' }, { name: 'Bob', id: '1' }]
+  const port = await start('minecraftServer', { version: '\u00a74Paper 1.21', players: { max: 20, online: 3, sample } })
+  const state = await queryState('minecraft', '127.0.0.1', port)
+  assert.equal(state.version, 'Paper 1.21')
+  assert.deepEqual(state.players.map(player => player.name), ['Vote at', 'Bob'])
+  assert.equal(state.numplayers, 3)
+})
+
+test('a server for both Minecraft editions shows the one that was picked', async () => {
+  const port = await start('minecraftServer')
+  await start('bedrockServer', port, 'Bedrock server')
+  const [java, bedrock] = await Promise.all(['minecraft', 'mbe'].map(type => queryState(type, '127.0.0.1', '', port)))
+  assert.deepEqual([java.name, java.numplayers, java.maxplayers], ['Minecraft server', 3, 20])
+  assert.deepEqual([bedrock.name, bedrock.numplayers, bedrock.maxplayers], ['Bedrock server', 5, 30])
+  assert.equal(bedrock.map, 'World')
+})
+
 test('a Minecraft status that ends in a packet of its own is read', async () => {
   const port = await start('minecraftServer', { split: 1 })
   assert.equal((await queryState('minecraft', '127.0.0.1', port)).name, 'Minecraft server')
@@ -295,10 +422,15 @@ test('a Minecraft server found by its query port shows the port to connect to', 
   assert.deepEqual([both.numplayers, both.maxplayers], [3, 20])
   assert.equal(both.connect, `127.0.0.1:${port}`)
 
-  const queryOnly = await queryState('minecraft', '127.0.0.1', '', await start('minecraftQueryServer', 0, 'Query'))
-  assert.equal(queryOnly.name, 'Query')
+  const queryOnly = await queryState('minecraft', '127.0.0.1', '', await start('minecraftQueryServer', 0, '\u00a76\u00a7lCaf\u00e9'))
+  assert.equal(queryOnly.name, 'Caf\u00e9')
+  assert.deepEqual([queryOnly.map, queryOnly.version], ['world', '1.21'])
   assert.deepEqual([queryOnly.numplayers, queryOnly.maxplayers], [7, 50])
   assert.equal(queryOnly.connect, '127.0.0.1:25570')
+
+  // PocketMine sends UTF-8.
+  const pocketMine = await start('minecraftQueryServer', 0, '\u00a76Caf\u00e9 \u2605', 'utf8')
+  assert.equal((await queryState('mbe', '127.0.0.1', '', pocketMine)).name, 'Caf\u00e9 \u2605')
 })
 
 test('a host with IPv6 and IPv4 addresses is queried over IPv4', async () => {

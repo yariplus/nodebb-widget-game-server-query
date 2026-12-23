@@ -1,4 +1,4 @@
-<div>
+<div class="text-break">
 {{{ if error }}}
 {{tx("game-server-query:offline")}}
 {{{ else }}}

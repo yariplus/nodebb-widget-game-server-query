@@ -8,6 +8,7 @@ const assert = require('node:assert/strict')
 const dns = require('dns')
 const { getServer } = require('../lib/servers')
 const { queryGame, plainText } = require('../lib/query-game')
+const { sourceServer } = require('./helpers/fake-servers')
 
 const ADDRESS = '203.0.113.7'
 const { lookup } = dns.promises
@@ -97,6 +98,90 @@ test('players are counted if the server only sends their names', async () => {
   const state = await query('eldewrito', { name: 'Halo', maxPlayers: 16, port: 11774, players: [{ name: 'Ann' }] })
   assert.deepEqual([state.numplayers, state.maxplayers], [1, 16])
   assert.equal(state.connect, 'play.test:11774')
+})
+
+test('a Factorio server that is not in the list says so', async () => {
+  gamedig.protocols.factorio.prototype.request = async () => { throw new Error('Response code 404 (Not Found)') }
+  await assert.rejects(queryGame(getServer({ type: 'factorio', host: 'play.test' }), gamedig), { message: '[[game-server-query:not-listed]]' })
+})
+
+test('the usual query port is tried for games where GameDig has only that one, or an offset', async () => {
+  // Stands in for the usual query port of Icarus, 27015.
+  const server = await sourceServer({ gamePort: 17777 })
+  const { options } = gamedig.games.icarus
+  const { port } = options
+  options.port = server.port
+  // DayZ servers often keep 27016. GameDig has only the distance to the default port.
+  const dayz = gamedig.games.dayz.options
+  const { port_query_offset } = dayz
+  dayz.port_query_offset = server.port - dayz.port
+  try {
+    const custom = await queryGame(getServer({ type: 'dayz', host: '127.0.0.1', port: '17777' }), gamedig)
+    assert.equal(custom.connect, '127.0.0.1:17777')
+    const state = await queryGame(getServer({ type: 'icarus', host: '127.0.0.1', port: '17777' }), gamedig)
+    assert.equal(state.name, 'Source server')
+    assert.equal(state.connect, '127.0.0.1:17777')
+    await assert.rejects(queryGame(getServer({ type: 'icarus', host: '127.0.0.1', port: '17778' }), gamedig), { message: '[[game-server-query:no-answer]]' })
+  } finally {
+    options.port = port
+    dayz.port_query_offset = port_query_offset
+    server.close()
+  }
+})
+
+test('Unreal Tournament 3 and Call of Duty have their own field for the password', async () => {
+  // Each of them extends the protocol that is replaced here.
+  for (const [type, base, field] of [['unrealtournament3', 'gamespy3', 's7'], ['cod4mw', 'quake2', 'pswrd']]) {
+    const { prototype } = gamedig.protocols[base]
+    const { run } = prototype
+    try {
+      for (const value of [0, 1]) {
+        prototype.run = async (state) => { state.raw = { [field]: String(value) } }
+        const state = await queryGame(getServer({ type, host: 'play.test' }), gamedig)
+        assert.equal(state.password, value === 1, type)
+      }
+    } finally {
+      prototype.run = run
+    }
+  }
+})
+
+test('the time is unknown when GameDig does not measure it', async () => {
+  const hytale = await query('hytale', { Server: { Name: 'Orbis' } })
+  assert.equal(hytale.ping, '?')
+})
+
+test('text that is not text is left out, and long text is cut off', async () => {
+  const state = await query('hytale', { Server: { Name: 'Orbis' }, Universe: { DefaultWorld: { toString: 1 } }, Players: [{ Name: ['x'] }, { Name: 7 }, { Name: 'x'.repeat(5000) }] })
+  assert.equal(state.map, '')
+  assert.deepEqual(state.players.map(player => player.name), ['7', 'x'.repeat(512)])
+})
+
+test('IPv6 addresses are in brackets in web requests', async () => {
+  const core = Object.getPrototypeOf(gamedig.protocols.valve.prototype)
+  const { request } = core
+  const urls = []
+  core.request = async ({ url }) => {
+    urls.push(url)
+    return { Info: { Description: 'Eco' }, status: '200', name: 'TShock', players: [] }
+  }
+  try {
+    // One of these uses the host in the address, the other one the IP address.
+    for (const type of ['eco', 'terrariatshock']) {
+      const state = await queryGame(getServer({ type, host: '2001:db8::1', port_query: '7000' }), gamedig)
+      assert.match(state.connect, /^\[2001:db8::1\]:/)
+    }
+  } finally {
+    core.request = request
+  }
+  assert.deepEqual(urls, ['http://[2001:db8::1]:7000/frontpage', 'http://[2001:db8::1]:7000/v2/server/status'])
+})
+
+test('Terraria shows the world, version and password', async () => {
+  const server = { status: '200', name: 'TShock', world: 'Forest', serverversion: 'v1.4.4.9', serverpassword: true, players: [], playercount: 0, maxplayers: 8 }
+  const state = await query('terrariatshock', server)
+  assert.deepEqual([state.map, state.version, state.password], ['Forest', 'v1.4.4.9', true])
+  assert.deepEqual([state.numplayers, state.maxplayers], [0, 8])
 })
 
 test('a game that needs a port says so', async () => {

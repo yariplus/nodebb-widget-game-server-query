@@ -46,6 +46,28 @@ test('fixGames corrects the games that GameDig has', () => {
   servers.fixGames({})
 })
 
+test('the corrected ports are tried on top of those that GameDig tries', () => {
+  const list = structuredClone(games)
+  servers.fixGames(list)
+  // The ports that GameDig tries, see lib/QueryRunner.js.
+  const gamedigTries = ({ options: { port: defaultPort, port_query, port_query_offset } }, port = defaultPort) =>
+    [...[port_query_offset || 0].flat().map(offset => port + offset), port === defaultPort && port_query, port].filter(Boolean)
+
+  for (const type of ['assettocorsa', 'insurgencysandstorm', 'rust', 'spaceengineers', 'vrising']) {
+    // With a port, nothing comes before the ones that GameDig tries for it.
+    assert.deepEqual(gamedigTries(list[type], 5000), gamedigTries(games[type], 5000), type)
+    // Without a port, those are still tried, but after the right ones.
+    const all = [...gamedigTries(list[type]), ...servers.OLD_QUERY_PORTS[type] || []]
+    for (const port of gamedigTries(games[type])) assert.ok(all.includes(port), `${type} ${port}`)
+  }
+
+  assert.equal(gamedigTries(list.hytale)[0], 5523)
+  assert.equal(gamedigTries(list.unturned)[0], 27015)
+  assert.equal(gamedigTries(list.vrising)[0], 9877)
+  assert.equal(gamedigTries(list.spaceengineers)[0], 27016)
+  assert.ok(gamedigTries(list.assettocorsa).includes(8081))
+})
+
 test('getServer trims settings and adds a key', () => {
   const server = servers.getServer({ type: 'minecraft', host: ' example.com ', port: 25565 })
   assert.deepEqual(
@@ -104,13 +126,20 @@ test('queryOptions uses the default port for ports that are missing or not valid
 test('queryOptions ignores the query port of games that are found by their game port', () => {
   const options = (type, data) => servers.queryOptions(servers.getServer({ type, host: 'h', ...data }), games[type])
   const common = { host: 'h', maxRetries: 2, givenPortOnly: true }
+  const list = { ...common, socketTimeout: 6000 }
 
-  assert.deepEqual(options('squad', { port: '7788', port_query: '27165' }), { type: 'squad', port: 7788, ...common })
-  assert.deepEqual(options('squad', { port_query: '27165' }), { type: 'squad', port: 7787, ...common })
+  assert.deepEqual(options('squad', { port: '7788', port_query: '27165' }), { type: 'squad', port: 7788, ...list })
+  assert.deepEqual(options('squad', { port_query: '27165' }), { type: 'squad', port: 7787, ...list })
   // Version 1.1 queried this one on another port, with another protocol.
   assert.deepEqual(options('mumble', { port_query: '27800' }), { type: 'mumble', port: 64738, ...common })
   // Factorio has no default game port in GameDig, only a query port.
-  assert.deepEqual(options('factorio'), { type: 'factorio', ...common })
+  assert.deepEqual(options('factorio'), { type: 'factorio', ...list })
+})
+
+test('queryOptions leaves time to download a public list', () => {
+  const list = { options: { protocol: 'vintagestory' } }
+  assert.equal(servers.queryOptions(servers.getServer({ type: 'x', host: 'h' }), list).socketTimeout, 6000)
+  assert.equal(servers.queryOptions(servers.getServer({ type: 'x', host: 'h' }), terraria).socketTimeout, undefined)
 })
 
 test('cleanName joins lines with a space and keeps the rest', () => {
@@ -119,6 +148,13 @@ test('cleanName joins lines with a space and keeps the rest', () => {
   assert.equal(servers.cleanName(undefined), '')
   // A long name isn't cut off in the middle of an emoji.
   assert.equal(servers.cleanName(`${'x'.repeat(servers.MAX_TEXT - 1)}\u{1F600}`), 'x'.repeat(servers.MAX_TEXT - 1))
+})
+
+test('cleanName is fast on a name full of spaces', () => {
+  const start = process.cpuUsage()
+  assert.equal(servers.cleanName(`A${' '.repeat(1000000)}B`).length, servers.MAX_TEXT)
+  assert.equal(servers.cleanName(`A${' '.repeat(1000000)}\nB`), 'A B')
+  assert.ok(process.cpuUsage(start).user < 1000000)
 })
 
 test('shapeResult adds queriedAt and cleans the name', () => {
@@ -153,8 +189,9 @@ test('shapeResult shows the address to connect to', () => {
   assert.equal(connect({ host: '::1' }, { connect: '::1:30000', queryPort: 7878 }, terraria), '[::1]:30000')
   // The host that the server reports can be one that only works on its own network.
   assert.equal(connect({}, { connect: '10.0.0.5:25200', queryPort: 47200 }, quake), 'h:25200')
-  // Links stay as they are.
-  assert.equal(connect({}, { connect: 'altv://10.0.0.1:7788', queryPort: 7788 }, quake), 'altv://10.0.0.1:7788')
+  // Any other text that it sends is not shown.
+  assert.equal(connect({}, { connect: 'h:://evil.test/long text', queryPort: 7788 }, quake), 'h')
+  assert.equal(connect({ host: '::1' }, { connect: '::1:[object Object]', queryPort: 7788 }, quake), '[::1]')
   // Some games have no default port.
   assert.equal(connect({}, { connect: 'h:undefined', queryPort: undefined }, { options: { protocol: 'renown' } }), 'h')
 })
@@ -180,6 +217,8 @@ test('readState reports old or undated results as stale', () => {
   const old = servers.readState(JSON.stringify({ name: 'A', queriedAt: 0 }), servers.STALE_AFTER + 1)
   assert.equal(old.error, true)
   assert.equal(old.stale, true)
+  // Templates that don't check for errors would show the server as online.
+  assert.equal(old.name, undefined)
 
   const undated = servers.readState(JSON.stringify({ name: 'A' }), 1)
   assert.equal(undated.stale, true)
@@ -220,6 +259,18 @@ test('shapeResult cuts huge results down to the size limit', () => {
   assert.ok(result.players.length > 100)
   assert.equal(result.players[0].name, 'player0')
   assert.equal(result.players[0].raw, undefined)
+})
+
+test('shapeResult drops what is nested too deep', () => {
+  // About 25 KB, but printed with indents it would be hundreds of megabytes.
+  const nested = JSON.parse('{"a":'.repeat(3500) + '1' + '}'.repeat(3500))
+  const server = servers.getServer({ type: 'minecraft', host: 'h' })
+  const state = { name: 'Test', map: nested, players: [{ name: 'Bob', raw: nested }], raw: { nested, list: [1, null, { b: 2 }] } }
+  const result = servers.shapeResult(server, state, null, 1)
+
+  assert.ok(JSON.stringify(result, null, 4).length < 10000)
+  assert.equal(result.players[0].name, 'Bob')
+  assert.deepEqual(result.raw.list, [1, null, { b: 2 }])
 })
 
 test('shapeResult leaves normal results alone', () => {
