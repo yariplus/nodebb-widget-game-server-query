@@ -212,13 +212,16 @@ test('the usual query port is tried for a server on another port', async () => {
   assert.equal(other.message, '[[game-server-query:no-answer]]')
 })
 
-test('Rust servers are found one or two ports above their own', async () => {
-  for (const offset of [1, 2]) {
-    const port = await start('sourceServer', { gamePort: 28100 })
-    const state = await queryState('rust', '127.0.0.1', port - offset)
-    assert.equal(state.name, 'Source server')
-    assert.equal(state.connect, `127.0.0.1:${port - offset}`)
-  }
+test('Rust and Sandstorm servers are found on their usual query port, but not the ones next to them', async () => {
+  await Promise.all([['rust', 1], ['rust', 2], ['insurgencysandstorm', 29]].map(async ([type, offset]) => {
+    const own = await start('sourceServer', { reported: port => port - offset })
+    const state = await queryState(type, '127.0.0.1', own - offset)
+    assert.equal(state.name, 'Source server', type)
+    assert.equal(state.connect, `127.0.0.1:${own - offset}`)
+
+    const neighbour = await start('sourceServer', { gamePort: 28100 })
+    assert.equal((await queryState(type, '127.0.0.1', neighbour - offset)).message, '[[game-server-query:no-answer]]')
+  }))
 })
 
 test('Unturned shows the port that players enter', async () => {
@@ -266,6 +269,10 @@ test('older Quake games show their map, password and names without color codes',
   const quake = await start('quakeServer', { hostname: 'QW', map: 'dm4', needpass: 3 }, ['1 5 10 30 "Ann" "base" 4 4'], 'n')
   const state = await queryState('quake', '127.0.0.1', quake)
   assert.deepEqual([state.name, state.map, state.password], ['QW', 'dm4', true])
+
+  const hexen = await start('quakeServer', { hostname: 'Hexen', map: 'demo1', needpass: 1 }, [], '\xffn')
+  const hexenState = await queryState('hexen2', '127.0.0.1', '', hexen)
+  assert.deepEqual([hexenState.name, hexenState.map, hexenState.password], ['Hexen', 'demo1', true])
 
   const alien = await start('quakeServer', { hostname: '^5Arena', mapname: 'dm-dynamo', needpass: 2 }, ['5 20 "^1Bob"'], 'print\n')
   const arena = await queryState('alienarena', '127.0.0.1', alien)
@@ -355,6 +362,8 @@ test('Minecraft servers are found through their SRV record', async () => {
       queryState('minecraft', 'srv.test', '', await start('minecraftServer', { description: 'Query port' })),
     ])
     assert.equal(otherPort.message, '[[game-server-query:no-answer]]')
+    // A record without a server must not lead to one on this machine.
+    assert.equal((await queryState('minecraft', 'none.test')).message, '[[game-server-query:no-answer]]')
     assert.equal(queryPort.name, 'Query port')
     assert.equal(queryPort.connect, 'srv.test')
   })

@@ -46,23 +46,26 @@ test('fixGames corrects the games that GameDig has', () => {
   servers.fixGames({})
 })
 
-test('the usual ports of a game are tried first when the widget has none', () => {
+test('the corrected ports are tried on top of those that GameDig tries', () => {
   const list = structuredClone(games)
   servers.fixGames(list)
-  // The ports that GameDig tries for a widget without ports, see lib/QueryRunner.js.
-  const tried = (type) => {
-    const { port, port_query, port_query_offset } = list[type].options
-    return [...[port_query_offset || 0].flat().map(offset => port + offset), port_query, port].filter(Boolean)
+  // The ports that GameDig tries, see lib/QueryRunner.js.
+  const gamedigTries = ({ options: { port: defaultPort, port_query, port_query_offset } }, port = defaultPort) =>
+    [...[port_query_offset || 0].flat().map(offset => port + offset), port === defaultPort && port_query, port].filter(Boolean)
+
+  for (const type of ['assettocorsa', 'insurgencysandstorm', 'rust', 'spaceengineers', 'vrising']) {
+    // With a port, nothing comes before the ones that GameDig tries for it.
+    assert.deepEqual(gamedigTries(list[type], 5000), gamedigTries(games[type], 5000), type)
+    // Without a port, those are still tried, but after the right ones.
+    const all = [...gamedigTries(list[type]), ...servers.OLD_QUERY_PORTS[type] || []]
+    for (const port of gamedigTries(games[type])) assert.ok(all.includes(port), `${type} ${port}`)
   }
 
-  assert.equal(tried('hytale')[0], 5523)
-  assert.deepEqual(tried('rust'), [28017, 28016, 28015])
-  assert.ok(tried('assettocorsa').includes(8081))
-  // Widgets that worked with GameDig's ports for these still do.
-  assert.deepEqual(tried('insurgencysandstorm'), [27131, 27103, 27016, 27102])
-  assert.deepEqual(tried('spaceengineers'), [27016, 27015, 27016])
-  assert.deepEqual(tried('unturned'), [27015, 27016, 27015])
-  assert.deepEqual(tried('vrising'), [9877, 9891, 27016, 9876])
+  assert.equal(gamedigTries(list.hytale)[0], 5523)
+  assert.equal(gamedigTries(list.unturned)[0], 27015)
+  assert.equal(gamedigTries(list.vrising)[0], 9877)
+  assert.equal(gamedigTries(list.spaceengineers)[0], 27016)
+  assert.ok(gamedigTries(list.assettocorsa).includes(8081))
 })
 
 test('getServer trims settings and adds a key', () => {
